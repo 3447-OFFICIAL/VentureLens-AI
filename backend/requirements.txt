@@ -22,3 +22,8 @@ pytest
 pytest-asyncio
 httpx
 ruff
+
+langgraph
+langchain-openai
+pypdf
+sqlalchemy[asyncio]

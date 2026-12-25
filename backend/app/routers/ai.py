@@ -4,6 +4,7 @@ from typing import Optional
 
 import aiofiles
 from fastapi import APIRouter, Depends, File, Form, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -57,7 +58,7 @@ async def stream_generate_memo(
     current_user: User = Depends(get_current_user)
 ):
     """
-    Orchestrates the complete 10-agent pipeline (Specialists -> Critic QA -> IC Committee -> Memo)
+    Runs the LangGraph pipeline (five dimensions -> critic -> committee -> cited memo)
     and streams progressive status events + final markdown tokens via SSE.
     """
     coordinator = AIAgentCoordinator(tenant_id=str(current_user.tenant_id))
@@ -95,7 +96,9 @@ async def upload_document(
     persists a Document record to PostgreSQL, and triggers the async embedding worker.
     """
     doc_id = uuid.uuid4()
-    safe_filename = f"{doc_id}_{file.filename}"
+    # basename: a client-chosen filename must not escape the upload folder.
+    filename = os.path.basename(file.filename or "document")
+    safe_filename = f"{doc_id}_{filename}"
     file_path = os.path.join(UPLOAD_DIR, safe_filename)
 
     # Save file to disk
@@ -108,7 +111,7 @@ async def upload_document(
         id=doc_id,
         tenant_id=current_user.tenant_id,
         company_id=uuid.UUID(company_id) if len(company_id) == 36 else doc_id,
-        title=file.filename or "Untitled Document",
+        title=filename,
         s3_url=file_path,
         doc_type="DataRoom",
         status="Processing"
@@ -117,17 +120,25 @@ async def upload_document(
     await db.commit()
 
     # Trigger background worker for text chunking & vector indexing
-    task = process_document.delay(
+    # In a thread: eager tasks start their own event loop, which cannot run inside this one.
+    task = await run_in_threadpool(
+        process_document.delay,
         str(doc_id),
         str(current_user.tenant_id),
         company_id,
         file_path,
-        file.filename or "Document"
+        filename
     )
+    # Kept in a local: the record expires on commit and async sessions cannot lazy-load.
+    status = "processing"
+    if task.ready():
+        status = task.result["status"] if task.successful() else "Failed"
+        doc_record.status = status
+        await db.commit()
 
     return {
-        "status": "processing",
-        "filename": file.filename,
+        "status": status,
+        "filename": filename,
         "task_id": task.id if task else None,
         "doc_id": str(doc_id)
     }

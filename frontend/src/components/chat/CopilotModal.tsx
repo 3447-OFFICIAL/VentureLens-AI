@@ -4,7 +4,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useCopilotStore } from '@/store/useCopilotStore';
 import { Bot, User, X, Send } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { fetchWithAuth } from '@/lib/api';
+import { fetchWithAuth, readEvents } from '@/lib/api';
 
 export default function CopilotModal() {
   const { isOpen, toggleOpen, setOpen, messages, addMessage, appendChunkToLastMessage, isTyping, setTyping } = useCopilotStore();
@@ -43,32 +43,18 @@ export default function CopilotModal() {
       // Connect to the FastAPI SSE endpoint using centralized client
       const response = await fetchWithAuth('/ai/chat', {
         method: 'POST',
-        body: JSON.stringify({ company_id: 'context-id', query: userMessage })
+        body: JSON.stringify({ query: userMessage })
       });
 
       if (!response.ok) throw new Error('Failed to connect to AI');
       
-      const reader = response.body?.getReader();
-      const decoder = new TextDecoder();
-
-      if (reader) {
-        let isDone = false;
-        while (!isDone) {
-          const { value, done } = await reader.read();
-          isDone = done;
-          if (value) {
-            const chunk = decoder.decode(value, { stream: true });
-            // Parse SSE format (data: ...)
-            const lines = chunk.split('\n');
-            for (const line of lines) {
-              if (line.startsWith('data: ') && line !== 'data: [DONE]') {
-                const text = line.replace('data: ', '');
-                appendChunkToLastMessage(text);
-              }
-            }
-          }
+      await readEvents(response, (event, data) => {
+        if (event === "message") appendChunkToLastMessage(data);
+        else if (event === "sources") {
+          const names = (JSON.parse(data) as { filename: string }[]).map((d) => d.filename);
+          if (names.length) appendChunkToLastMessage(`Sources: ${names.join("; ")}\n\n`);
         }
-      }
+      });
     } catch (error) {
       console.error(error);
       addMessage({ role: 'assistant', content: 'Sorry, I encountered an error connecting to the agent network.' });
