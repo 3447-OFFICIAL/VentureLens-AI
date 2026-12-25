@@ -1,7 +1,7 @@
 import uuid
 from datetime import UTC, date, datetime
 
-from sqlalchemy import JSON, Date, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint, Uuid
+from sqlalchemy import JSON, Boolean, Date, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint, Uuid
 from sqlalchemy.orm import DeclarativeBase, Mapped, declared_attr, mapped_column
 
 ROLES = ("viewer", "member", "admin", "owner")
@@ -49,7 +49,12 @@ class User(Row, Base):
     __tablename__ = "users"
     email: Mapped[str] = mapped_column(String(254), unique=True, index=True)
     full_name: Mapped[str] = mapped_column(String(120))
-    password_hash: Mapped[str] = mapped_column(String(80))
+    password_hash: Mapped[str] = mapped_column(String(80))  # "!" until an invite is accepted
+    totp_secret: Mapped[str | None] = mapped_column(String(64))
+    totp_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    totp_last_step: Mapped[int] = mapped_column(Integer, default=0)
+    recovery_codes: Mapped[list] = mapped_column(JSON, default=list)  # SHA-256 hashes
+    session_version: Mapped[int] = mapped_column(Integer, default=0)  # raising it signs everyone out
 
 
 class Membership(Row, Base):
@@ -59,6 +64,18 @@ class Membership(Row, Base):
     user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id"), index=True)
     tenant_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("tenants.id"), index=True)
     role: Mapped[str] = mapped_column(String(10), default="member")
+
+
+class AccessToken(Row, Base):
+    """One-time invite or password reset link. Not Tenanted: it is used before sign-in."""
+
+    __tablename__ = "access_tokens"
+    tenant_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("tenants.id"), index=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(10))  # invite, reset
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class Job(Row, Base):

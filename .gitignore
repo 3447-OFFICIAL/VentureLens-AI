@@ -43,3 +43,5 @@ test-results/
 playwright-report/
 *.db
 !.env.example
+
+backend/eval/report.md

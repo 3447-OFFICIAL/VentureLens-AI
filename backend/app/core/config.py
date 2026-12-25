@@ -23,6 +23,13 @@ class Settings(BaseSettings):
     RUN_WORKER: bool = True  # run background jobs inside the API process
     METRICS_TOKEN: str | None = None  # /metrics is off until this is set
 
+    APP_URL: str = "http://localhost:3000"  # used in emailed links
+    SMTP_HOST: str | None = None  # optional; STARTTLS
+    SMTP_PORT: int = 587
+    SMTP_USER: str | None = None
+    SMTP_PASSWORD: str | None = None
+    MAIL_FROM: str = "VentureLens <no-reply@example.com>"
+
     ANTHROPIC_API_KEY: str | None = None
     LLM_MODEL: str = "claude-opus-5-6"
     LLM_EFFORT: str = "medium"

@@ -1,7 +1,9 @@
 """Companies, their data rooms, analyses and the data room copilot."""
 
 import asyncio
+import csv
 import hashlib
+import io
 import json
 import logging
 import os
@@ -9,8 +11,8 @@ import uuid
 from datetime import datetime
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
-from fastapi.responses import FileResponse, StreamingResponse
-from pydantic import BaseModel, ConfigDict, Field
+from fastapi.responses import FileResponse, Response, StreamingResponse
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import func, select, update
 
 from ..core.config import settings
@@ -75,6 +77,64 @@ async def create_company(body: CompanyIn, context: Writer, db: DB):
     return company
 
 
+# CSV in and out, for moving from a spreadsheet or another CRM. Declared before /companies/{id}.
+COLUMNS = ("name", "website", "sector", "stage", "description")
+MAX_IMPORT_ROWS = 2000
+
+
+def safe_cell(value: str | None) -> str:
+    """Stop a spreadsheet from running a cell as a formula."""
+    value = value or ""
+    return f"'{value}" if value.startswith(("=", "+", "-", "@", "\t", "\r")) else value
+
+
+@router.get("/companies/export.csv")
+async def export_companies(context: Auth, db: DB):
+    rows = (await db.execute(select(Company).order_by(Company.name))).scalars().all()
+    out = io.StringIO()
+    writer = csv.writer(out)
+    writer.writerow(COLUMNS)
+    writer.writerows([safe_cell(getattr(c, column)) for column in COLUMNS] for c in rows)
+    return Response(out.getvalue(), media_type="text/csv",
+                    headers={"Content-Disposition": 'attachment; filename="companies.csv"'})
+
+
+@router.post("/companies/import")
+async def import_companies(context: Writer, db: DB, file: UploadFile = File(...)):
+    raw = await file.read(2 * 1024 * 1024 + 1)
+    if len(raw) > 2 * 1024 * 1024:
+        raise HTTPException(413, "CSV imports are limited to 2 MB")
+    try:
+        reader = csv.DictReader(io.StringIO(raw.decode("utf-8-sig")))
+        rows = list(reader)
+    except (UnicodeDecodeError, csv.Error):
+        raise HTTPException(415, "Save the file as a UTF-8 CSV and try again") from None
+    headers = {h.strip().lower(): h for h in reader.fieldnames or []}
+    if "name" not in headers:
+        raise HTTPException(422, "The first row must have a 'name' column")
+    if len(rows) > MAX_IMPORT_ROWS:
+        raise HTTPException(413, f"Import at most {MAX_IMPORT_ROWS} rows at a time")
+
+    known = {name.lower() for name in (await db.execute(select(Company.name))).scalars()}
+    created, skipped, errors = 0, 0, []
+    for line, row in enumerate(rows, 2):
+        values = {c: (row.get(headers.get(c, "")) or "").strip() for c in COLUMNS}
+        try:
+            body = CompanyIn(**{k: v for k, v in values.items() if v})
+        except ValidationError as error:
+            problem = error.errors()[0]
+            errors.append(f"Row {line}: {problem['loc'][0]}: {problem['msg']}")
+            continue
+        if body.name.lower() in known:
+            skipped += 1
+            continue
+        known.add(body.name.lower())
+        db.add(Company(**body.model_dump()))
+        created += 1
+    await db.commit()
+    return {"created": created, "skipped": skipped, "errors": errors[:20]}
+
+
 @router.get("/companies/{company_id}")
 async def get_company(company_id: uuid.UUID, context: Auth, db: DB):
     company = await find(db, Company, company_id)
@@ -128,6 +188,8 @@ async def upload_document(company_id: uuid.UUID, context: Writer, db: DB,
         raise HTTPException(413, f"Files are limited to {settings.MAX_UPLOAD_MB} MB")
     if extension == ".pdf" and not content.startswith(b"%PDF"):
         raise HTTPException(415, "That file is not a PDF")
+    if extension in (".docx", ".xlsx") and not content.startswith(b"PK"):
+        raise HTTPException(415, f"That file is not a {extension} file")
     digest = hashlib.sha256(content).hexdigest()
     if (await db.execute(select(Document.id).where(
             Document.company_id == company_id, Document.sha256 == digest))).first():

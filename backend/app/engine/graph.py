@@ -5,6 +5,7 @@ A claim survives only if its quote is found in the chunk it cites. Scoring happe
 
 import logging
 import operator
+import re
 from typing import Annotated, TypedDict
 
 from langgraph.graph import END, START, StateGraph
@@ -87,6 +88,25 @@ def _normalise(content: str) -> str:
     return " ".join(content.split()).lower()
 
 
+_FIGURE = re.compile(r"(\d[\d,]*(?:\.\d+)?)(?:\s?(k|thousand|m|mm|million|bn|b|billion)\b)?", re.IGNORECASE)
+_SCALE = {"k": 1e3, "thousand": 1e3, "m": 1e6, "mm": 1e6, "million": 1e6, "b": 1e9, "bn": 1e9, "billion": 1e9}
+
+
+def figures(content: str) -> dict[float, str]:
+    """value -> how it was written, so that "$840K" and "840,000" compare equal."""
+    found = {}
+    for match in _FIGURE.finditer(content):
+        number, unit = match.groups()
+        value = float(number.replace(",", "")) * _SCALE.get((unit or "").lower(), 1)
+        found[round(value, 4)] = match.group(0)
+    return found
+
+
+def unsupported_figures(claim: str, quote: str) -> list[str]:
+    supported = figures(quote)
+    return [written for value, written in figures(claim).items() if value not in supported]
+
+
 def verify_claims(claims: list[Claim], docs: list[dict]) -> list[dict]:
     """Drop claims whose quote is not in the chunk they name."""
     by_id = {d["chunk_id"]: d for d in docs}
@@ -96,7 +116,8 @@ def verify_claims(claims: list[Claim], docs: list[dict]) -> list[dict]:
         quote = _normalise(claim.quote)
         if doc is None or len(quote) < MIN_QUOTE_CHARS or quote not in _normalise(doc["text"]):
             continue
-        verified.append({"claim": claim.claim, "quote": claim.quote, **{
+        verified.append({"claim": claim.claim, "quote": claim.quote,
+                         "unsupported_figures": unsupported_figures(claim.claim, claim.quote), **{
             k: doc[k] for k in ("chunk_id", "document_id", "filename", "page", "source_type")}})
     return verified
 
@@ -113,12 +134,13 @@ def source_label(item: dict) -> str:
 def _category(key: str, evidence: dict[str, list[dict]], llm):
     async def run(state: State) -> dict:
         docs = evidence.get(key, [])
-        finding = {"retrieved": len(docs), "rating": None, "claims": [], "passages": [], "error": None}
+        finding = {"retrieved": len(docs), "rating": None, "claims": [], "passages": [], "error": None, "dropped": 0}
         if docs and llm:
             prompt = f"Company: {state['company']} ({state['stage']})\n<context>\n{context_block(docs)}\n</context>"
             try:
                 reply = await llm.structured(PROMPTS[key][1] + GROUNDING, prompt, Assessment)
                 finding["claims"] = verify_claims(reply.claims, docs)
+                finding["dropped"] = len(reply.claims) - len(finding["claims"])
                 finding["rating"] = reply.rating if finding["claims"] else None
             except Exception:
                 logger.exception("Model call failed for %s", key)
@@ -165,7 +187,9 @@ def render_memo(company: str, result: dict) -> str:
         lines.append(f"## {item['title']}{suffix}")
         for claim in finding["claims"]:
             sources.append(f'{len(sources) + 1}. {source_label(claim)}: "{claim["quote"]}"')
-            lines.append(f"- {claim['claim']} [{len(sources)}]")
+            odd = claim.get("unsupported_figures")
+            warning = f" **Check: {', '.join(odd)} is not in the quote.**" if odd else ""
+            lines.append(f"- {claim['claim']} [{len(sources)}]{warning}")
         if finding["claims"]:
             lines += [f"- _{note}_" for note in item["notes"]]
         else:

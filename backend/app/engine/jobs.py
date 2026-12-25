@@ -41,7 +41,7 @@ async def index_document(db: AsyncSession, job: Job) -> dict:
     pages = await asyncio.to_thread(extract_pages, document.path)
     pieces = [(page, piece) for page, content in pages for piece in chunk_text(content)]
     if not pieces:
-        document.status, document.error = "failed", "No readable text found. Scanned PDFs need OCR first."
+        document.status, document.error = "failed", "No readable text found in this file."
     else:
         # A retry must not index the same text twice.
         existing = (await db.execute(select(Chunk.id).where(Chunk.document_id == document.id).limit(1))).first()

@@ -25,16 +25,16 @@ def verify_password(password: str, hashed: str) -> bool:
 DUMMY_HASH = hash_password(uuid.uuid4().hex)
 
 
-def create_token(user_id: uuid.UUID, tenant_id: uuid.UUID) -> str:
+def create_token(user_id: uuid.UUID, tenant_id: uuid.UUID, version: int) -> str:
     expires = datetime.now(UTC) + timedelta(hours=settings.SESSION_HOURS)
-    claims = {"sub": str(user_id), "tid": str(tenant_id), "exp": expires}
+    claims = {"sub": str(user_id), "tid": str(tenant_id), "sv": version, "exp": expires}
     return jwt.encode(claims, settings.SECRET_KEY, algorithm="HS256")
 
 
-def read_token(token: str) -> tuple[uuid.UUID, uuid.UUID] | None:
+def read_token(token: str) -> tuple[uuid.UUID, uuid.UUID, int] | None:
     try:
         claims = jwt.decode(token, settings.SECRET_KEY, algorithms=["HS256"], options={"require": ["exp", "sub"]})
-        return uuid.UUID(claims["sub"]), uuid.UUID(claims["tid"])
+        return uuid.UUID(claims["sub"]), uuid.UUID(claims["tid"]), int(claims["sv"])
     except (jwt.PyJWTError, KeyError, ValueError):
         return None
 

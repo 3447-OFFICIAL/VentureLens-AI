@@ -36,7 +36,7 @@ async def current_context(request: Request, db: DB) -> Context:
     ids = read_token(token) if token else None
     if not ids:
         raise HTTPException(401, "Sign in to continue")
-    user_id, tenant_id = ids
+    user_id, tenant_id, version = ids
     # Membership is re-read on every request, so removing someone takes effect at once.
     row = (await db.execute(
         select(User, Tenant, Membership.role)
@@ -44,7 +44,7 @@ async def current_context(request: Request, db: DB) -> Context:
         .join(Tenant, Tenant.id == Membership.tenant_id)
         .where(User.id == user_id, Membership.tenant_id == tenant_id)
     )).first()
-    if not row:
+    if not row or row[0].session_version != version:
         raise HTTPException(401, "Sign in to continue")
     await bind_tenant(db, tenant_id, user_id)
     return Context(*row)

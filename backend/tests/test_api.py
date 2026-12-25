@@ -79,8 +79,9 @@ async def test_viewers_cannot_write_and_removal_is_immediate(client):
     added = (await client.post(f"{API}/firm/members", json={
         "email": "v@example.com", "full_name": "V", "role": "viewer"})).json()
     async with new_client() as viewer:
-        await viewer.post(f"{API}/auth/login",
-                          json={"email": "v@example.com", "password": added["temporary_password"]})
+        await viewer.post(f"{API}/auth/accept", json={
+            "token": added["invite_path"].split("#token=")[1], "password": "viewer password"})
+        await viewer.post(f"{API}/auth/login", json={"email": "v@example.com", "password": "viewer password"})
         assert (await viewer.get(f"{API}/companies")).status_code == 200
         assert (await viewer.post(f"{API}/companies", json={"name": "Nope"})).status_code == 403
         assert (await client.delete(f"{API}/firm/members/{added['id']}")).status_code == 204
