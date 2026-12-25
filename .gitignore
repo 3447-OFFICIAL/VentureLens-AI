@@ -35,3 +35,5 @@ Thumbs.db
 # Uploaded data room files
 backend/uploads/
 backend/storage/
+
+storage/
