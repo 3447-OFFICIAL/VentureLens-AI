@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 from app.agents.graph import Claim, Claims, verify_claims
 from app.agents.workflow import AIAgentCoordinator
-from app.core.qdrant import generate_embedding, search_documents, upsert_document_chunks
+from app.core.qdrant import _result, generate_embedding, search_documents, upsert_document_chunks
 from app.worker import extract_pages
 
 FACT = "Acme Corp generated $2.1M ARR in 2025 with 78% gross margins across 40 customers."
@@ -90,6 +90,26 @@ async def test_stream_keeps_memo_lines_and_events():
     assert stream.count("event: specialist_done") == 5
     assert "data: ## Legal Risk\n" in stream
     assert stream.endswith("event: end\ndata: [DONE]\n\n")
+
+
+async def test_chat_citations_match_listed_sources():
+    tenant_id = str(uuid.uuid4())
+    await index_fact(tenant_id, str(uuid.uuid4()))
+    prompts = []
+
+    class ChatLLM:
+        async def astream(self, messages):
+            prompts.append(messages[0][1])
+            yield SimpleNamespace(content="ARR is $2.1M [1]")
+
+    stream = "".join([e async for e in AIAgentCoordinator(tenant_id, ChatLLM()).stream_copilot_chat("ARR?")])
+    assert '"filename": "[1] acme_dd.pdf, p. 3"' in stream
+    assert '<chunk id="1">' in prompts[0]
+
+
+def test_chunks_stored_without_an_id_get_distinct_ones():
+    ids = [_result(1.0, {"doc_id": "d", "chunk_index": i, "text": FACT})["chunk_id"] for i in (0, 1)]
+    assert ids == ["d:0", "d:1"]
 
 
 def test_pdf_pages_are_kept_and_unreadable_files_yield_nothing(tmp_path):
