@@ -55,15 +55,9 @@ async def generate_embedding(text: str) -> List[float]:
     otherwise generates a deterministic pseudo-random embedding vector for offline testing.
     """
     if settings.OPENAI_API_KEY:
-        try:
-            client = AsyncOpenAI(api_key=settings.OPENAI_API_KEY)
-            resp = await client.embeddings.create(
-                model="text-embedding-3-small",
-                input=text[:8000]
-            )
-            return resp.data[0].embedding
-        except Exception as e:
-            logger.error(f"OpenAI embedding error: {e}")
+        client = AsyncOpenAI(api_key=settings.OPENAI_API_KEY)
+        resp = await client.embeddings.create(model="text-embedding-3-small", input=text[:8000])
+        return resp.data[0].embedding
 
     # Deterministic fallback embedding for local development without OpenAI credentials
     hasher = hashlib.sha256(text.encode("utf-8")).digest()
@@ -78,12 +72,15 @@ async def upsert_document_chunks(
     company_id: str,
     doc_id: str,
     filename: str,
-    chunks: List[str]
+    chunks: List[str],
+    pages: Optional[List[Optional[int]]] = None,
 ) -> int:
     """
     Embeds and stores text chunks for a document, tagged by tenant and company.
     """
     client = get_qdrant_client()
+    if client:
+        init_qdrant_collections()
     points = []
 
     for idx, chunk in enumerate(chunks):
@@ -95,6 +92,8 @@ async def upsert_document_chunks(
             "doc_id": str(doc_id),
             "filename": filename,
             "chunk_index": idx,
+            "chunk_id": f"{doc_id}:{idx}",
+            "page": pages[idx] if pages else None,
             "text": chunk
         }
 
@@ -125,6 +124,18 @@ async def upsert_document_chunks(
 
     return len(chunks)
 
+def _result(score: float, payload: Dict[str, Any]) -> Dict[str, Any]:
+    return {
+        "score": score,
+        "filename": payload.get("filename", "Unknown Document"),
+        "text": payload.get("text", ""),
+        "chunk_id": payload.get("chunk_id", ""),
+        "chunk_index": payload.get("chunk_index", 0),
+        "page": payload.get("page"),
+        "company_id": payload.get("company_id"),
+    }
+
+
 async def search_documents(
     tenant_id: str,
     query: str,
@@ -153,23 +164,14 @@ async def search_documents(
                     )
                 )
 
-            search_result = client.search(
+            response = client.query_points(
                 collection_name=COLLECTION_NAME,
-                query_vector=query_vector,
+                query=query_vector,
                 query_filter=qmodels.Filter(must=must_conditions),
                 limit=limit
             )
 
-            return [
-                {
-                    "score": hit.score,
-                    "filename": hit.payload.get("filename", "Unknown Document"),
-                    "text": hit.payload.get("text", ""),
-                    "chunk_index": hit.payload.get("chunk_index", 0),
-                    "company_id": hit.payload.get("company_id")
-                }
-                for hit in search_result
-            ]
+            return [_result(hit.score, hit.payload) for hit in response.points]
         except Exception as e:
             logger.warning(f"Qdrant query failed, falling back to local search: {e}")
 
@@ -184,13 +186,7 @@ async def search_documents(
 
         # Dot product approximation for similarity
         score = sum(a * b for a, b in zip(query_vector[:100], doc["vector"][:100]))
-        results.append({
-            "score": float(score),
-            "filename": payload.get("filename", "Unknown"),
-            "text": payload.get("text", ""),
-            "chunk_index": payload.get("chunk_index", 0),
-            "company_id": payload.get("company_id")
-        })
+        results.append(_result(float(score), payload))
 
     results.sort(key=lambda x: x["score"], reverse=True)
     return results[:limit]

@@ -1,8 +1,8 @@
 import asyncio
 import logging
-import os
 
 from celery import Celery
+from pypdf import PdfReader
 
 from .core.config import settings
 from .core.qdrant import upsert_document_chunks
@@ -41,36 +41,41 @@ def chunk_text(text: str, chunk_size: int = 600, overlap: int = 60) -> list[str]
         start += chunk_size - overlap
     return chunks
 
+def extract_pages(file_path: str) -> list[tuple[int | None, str]]:
+    """Return (page number, text) pairs. Unreadable files give an empty list."""
+    try:
+        if file_path.lower().endswith(".pdf"):
+            pages = [(n, (p.extract_text() or "").strip()) for n, p in enumerate(PdfReader(file_path).pages, 1)]
+            return [(n, text) for n, text in pages if text]
+        with open(file_path, "rb") as f:
+            raw = f.read()
+        if b"\x00" in raw:  # binary formats other than PDF are not supported
+            return []
+        text = raw.decode("utf-8").strip()
+        return [(None, text)] if text else []
+    except Exception as e:
+        logger.warning(f"Could not extract text from {file_path}: {e}")
+        return []
+
+
 @celery_app.task(name="process_document")
 def process_document(document_id: str, tenant_id: str, company_id: str, file_path: str, filename: str):
     """
-    Background task to parse a document, chunk text, generate embeddings,
+    Background task to parse a document, chunk it page by page, generate embeddings,
     and index them into Qdrant under the tenant's isolated namespace.
     """
     logger.info(f"Processing document {filename} ({document_id}) for tenant {tenant_id} and company {company_id}")
 
-    extracted_text = ""
-    if os.path.exists(file_path):
-        try:
-            with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
-                extracted_text = f.read()
-        except Exception as e:
-            logger.warning(f"Could not read local file directly, using filename context: {e}")
-
-    if not extracted_text:
-        extracted_text = (
-            f"Document Title: {filename}\n"
-            f"Venture due diligence document for company {company_id}.\n"
-            f"Contains financial metrics, revenue forecasts, tech stack details, and capitalization table."
-        )
-
-    chunks = chunk_text(extracted_text)
+    chunks, pages = [], []
+    for page, text in extract_pages(file_path):
+        for chunk in chunk_text(text):
+            chunks.append(chunk)
+            pages.append(page)
     if not chunks:
-        chunks = [extracted_text]
+        return {"status": "Failed", "doc_id": document_id, "chunks_indexed": 0}
 
     # Run async embedding and Qdrant upsert inside worker loop
     loop = asyncio.new_event_loop()
-    asyncio.set_event_loop(loop)
     try:
         count = loop.run_until_complete(
             upsert_document_chunks(
@@ -78,11 +83,12 @@ def process_document(document_id: str, tenant_id: str, company_id: str, file_pat
                 company_id=company_id,
                 doc_id=document_id,
                 filename=filename,
-                chunks=chunks
+                chunks=chunks,
+                pages=pages,
             )
         )
         logger.info(f"Indexed {count} chunks for document {document_id}")
     finally:
         loop.close()
 
-    return {"status": "Indexed", "doc_id": document_id, "chunks_indexed": len(chunks)}
+    return {"status": "Indexed", "doc_id": document_id, "chunks_indexed": count}
