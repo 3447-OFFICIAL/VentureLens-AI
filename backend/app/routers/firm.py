@@ -1,14 +1,16 @@
-import secrets
+import asyncio
 import uuid
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, BackgroundTasks, HTTPException
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy import select
 
+from ..core import mail
+from ..core.config import settings
 from ..core.database import GENESIS, entry_hash
-from ..core.security import hash_password
+from ..core.links import NO_PASSWORD, new_link
 from ..deps import DB, Admin, Auth, Limit, Offset
-from ..models import AuditLog, Membership, User
+from ..models import ROLES, AuditLog, Membership, User
 
 router = APIRouter(prefix="/firm", tags=["firm"])
 
@@ -48,19 +50,60 @@ async def members(context: Auth, db: DB):
     return [{"id": str(u.id), "email": u.email, "full_name": u.full_name, "role": role} for u, role in rows]
 
 
+async def _email_invite(to: str, firm: str, path: str) -> None:
+    await asyncio.to_thread(mail.send, to, f"Join {firm} on VentureLens",
+                            f"Set your password within seven days:\n\n{settings.APP_URL}{path}\n")
+
+
 @router.post("/members", status_code=201)
-async def add_member(body: NewMember, context: Admin, db: DB):
+async def add_member(body: NewMember, context: Admin, tasks: BackgroundTasks, db: DB):
     email = body.email.lower()
-    if (await db.execute(select(User.id).where(User.email == email))).first():
+    user = (await db.execute(select(User).where(User.email == email))).scalar_one_or_none()
+    if user and (await db.execute(select(Membership.id).where(Membership.user_id == user.id))).first():
         raise HTTPException(409, "That email already has an account")
-    password = secrets.token_urlsafe(15)
-    user = User(email=email, full_name=body.full_name, password_hash=hash_password(password))
-    db.add(user)
-    await db.flush()
+    if not user:
+        user = User(email=email, full_name=body.full_name, password_hash=NO_PASSWORD)
+        db.add(user)
+        await db.flush()
+    else:  # removed earlier: the old password and second factor do not carry over
+        user.password_hash, user.totp_enabled, user.totp_secret = NO_PASSWORD, False, None
+        user.full_name, user.recovery_codes = body.full_name, []
+        user.session_version += 1
     db.add(Membership(user_id=user.id, tenant_id=context.tenant.id, role=body.role))
+    path = new_link(db, context.tenant.id, user.id, "invite")
     await db.commit()
-    # Shown once. Email invitations are on the roadmap.
-    return {"id": str(user.id), "temporary_password": password}
+    if settings.SMTP_HOST:
+        tasks.add_task(_email_invite, email, context.tenant.name, path)
+    # Shown once to the admin, who can pass it on if there is no email.
+    return {"id": str(user.id), "invite_path": path, "emailed": bool(settings.SMTP_HOST)}
+
+
+async def _manageable(db, context, user_id: uuid.UUID) -> tuple[User, Membership]:
+    """A member this admin may act on: admins cannot take over the owner or each other."""
+    row = (await db.execute(select(User, Membership).join(Membership, Membership.user_id == User.id).where(
+        Membership.tenant_id == context.tenant.id, User.id == user_id))).first()
+    if not row:
+        raise HTTPException(404, "Member not found")
+    if ROLES.index(row[1].role) >= ROLES.index(context.role):
+        raise HTTPException(403, "You can only do this for members below your own role")
+    return row[0], row[1]
+
+
+@router.post("/members/{user_id}/reset-link", status_code=201)
+async def reset_link(user_id: uuid.UUID, context: Admin, db: DB):
+    user, _ = await _manageable(db, context, user_id)
+    path = new_link(db, context.tenant.id, user.id, "invite" if user.password_hash == NO_PASSWORD else "reset")
+    await db.commit()
+    return {"path": path}
+
+
+@router.delete("/members/{user_id}/mfa", status_code=204)
+async def clear_mfa(user_id: uuid.UUID, context: Admin, db: DB):
+    """For a member who lost their authenticator and recovery codes."""
+    user, _ = await _manageable(db, context, user_id)
+    user.totp_enabled, user.totp_secret, user.recovery_codes = False, None, []
+    user.session_version += 1
+    await db.commit()
 
 
 @router.delete("/members/{user_id}", status_code=204)
@@ -71,6 +114,7 @@ async def remove_member(user_id: uuid.UUID, context: Admin, db: DB):
         raise HTTPException(404, "Member not found")
     if target.role == "owner" or target.user_id == context.user.id:
         raise HTTPException(400, "The owner and your own account cannot be removed")
+    await _manageable(db, context, user_id)
     await db.delete(target)
     await db.commit()
 

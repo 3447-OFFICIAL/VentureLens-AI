@@ -7,9 +7,15 @@ the database, so one backup and one isolation rule cover them.
 import logging
 import math
 import re
+import shutil
 import uuid
+import zipfile
 from collections import Counter
 
+import pypdfium2
+import pytesseract
+from docx import Document as WordDocument
+from openpyxl import load_workbook
 from pypdf import PdfReader
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -18,25 +24,91 @@ from ..models import Chunk, Document
 
 logger = logging.getLogger("venturelens.retrieval")
 
-ALLOWED_EXTENSIONS = (".pdf", ".txt", ".md", ".csv")
+ALLOWED_EXTENSIONS = (".pdf", ".txt", ".md", ".csv", ".docx", ".xlsx")
+MAX_UNPACKED_BYTES = 150 * 1024 * 1024  # .docx and .xlsx are zip files
+MAX_OCR_PAGES = 100
+MAX_ROWS = 20_000
 STOPWORDS = frozenset(
     "a an and are as at be been by for from has have in is it its of on or that the their this to was "
     "were what which who will with how does do our we they".split()
 )
 
 
+def ocr_available() -> bool:
+    return shutil.which("tesseract") is not None
+
+
+def _ocr(path: str, numbers: list[int]) -> dict[int, str]:
+    if not numbers or not ocr_available():
+        return {}
+    found = {}
+    document = pypdfium2.PdfDocument(path)
+    try:
+        for number in numbers[:MAX_OCR_PAGES]:
+            image = document[number - 1].render(scale=200 / 72).to_pil()
+            found[number] = pytesseract.image_to_string(image, timeout=60).strip()
+    finally:
+        document.close()
+    return found
+
+
+def _pdf(path: str) -> list[tuple[int | None, str]]:
+    pages = {n: (p.extract_text() or "").strip() for n, p in enumerate(PdfReader(path).pages, 1)}
+    # A page with no text layer is usually a scan.
+    pages |= _ocr(path, [n for n, content in pages.items() if not content])
+    return [(n, content) for n, content in sorted(pages.items()) if content]
+
+
+def _check_unpacked_size(path: str) -> None:
+    with zipfile.ZipFile(path) as archive:
+        if sum(item.file_size for item in archive.infolist()) > MAX_UNPACKED_BYTES:
+            raise ValueError("The file unpacks to too much data")
+
+
+def _docx(path: str) -> str:
+    _check_unpacked_size(path)
+    document = WordDocument(path)
+    lines = [p.text for p in document.paragraphs]
+    lines += [" | ".join(cell.text for cell in row.cells) for table in document.tables for row in table.rows]
+    return "\n".join(line for line in lines if line.strip())
+
+
+def _xlsx(path: str) -> str:
+    _check_unpacked_size(path)
+    book = load_workbook(path, read_only=True, data_only=True)  # data_only: saved values, not formulas
+    lines, rows = [], 0
+    try:
+        for sheet in book.worksheets:
+            lines.append(f"Sheet: {sheet.title}")
+            for row in sheet.iter_rows(values_only=True):
+                cells = [str(value) for value in row if value is not None]
+                if cells:
+                    lines.append(" | ".join(cells))
+                    rows += 1
+                if rows >= MAX_ROWS:
+                    return "\n".join(lines)
+    finally:
+        book.close()
+    return "\n".join(lines) if rows else ""
+
+
 def extract_pages(path: str) -> list[tuple[int | None, str]]:
     """(page number, text) pairs. Unreadable files give an empty list."""
+    name = path.lower()
     try:
-        if path.lower().endswith(".pdf"):
-            pages = [(n, (p.extract_text() or "").strip()) for n, p in enumerate(PdfReader(path).pages, 1)]
-            return [(n, t) for n, t in pages if t]
-        with open(path, "rb") as handle:
-            raw = handle.read()
-        if b"\x00" in raw:
-            return []
-        content = raw.decode("utf-8").strip()
-        return [(None, content)] if content else []
+        if name.endswith(".pdf"):
+            return _pdf(path)
+        if name.endswith(".docx"):
+            content = _docx(path)
+        elif name.endswith(".xlsx"):
+            content = _xlsx(path)
+        else:
+            with open(path, "rb") as handle:
+                raw = handle.read()
+            if b"\x00" in raw:
+                return []
+            content = raw.decode("utf-8").strip()
+        return [(None, content.strip())] if content.strip() else []
     except Exception as error:
         logger.warning("Could not extract text from %s: %s", path, error)
         return []
