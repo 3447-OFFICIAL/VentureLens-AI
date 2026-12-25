@@ -33,7 +33,7 @@ export default function Pipeline() {
                   <li key={deal.id} className="space-y-2 rounded-lg border border-border bg-card p-3 text-sm">
                     <Link href={`/dashboard/companies/${deal.company_id}`} className="font-medium hover:underline">{deal.company_name}</Link>
                     <p className="text-muted-foreground">{money(deal.amount)}</p>
-                    <Select aria-label={`Stage of ${deal.company_name}`} value={deal.stage} disabled={!canWrite}
+                    <Select aria-label={`Stage of ${deal.company_name}`} value={deal.stage} disabled={!canWrite || deal.stage === "Closed"}
                       onChange={async (e) => { await move.run(() => api(`/deals/${deal.id}`, "PATCH", { stage: e.target.value, version: deal.version })); reload(); }}>
                       {STAGES.map((s) => <option key={s}>{s}</option>)}
                     </Select>

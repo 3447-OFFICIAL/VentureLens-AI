@@ -42,3 +42,4 @@ storage/
 test-results/
 playwright-report/
 *.db
+!.env.example
