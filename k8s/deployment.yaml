@@ -4,7 +4,8 @@ metadata:
   name: venturelens-api
   namespace: production
 spec:
-  replicas: 3
+  # Keep at 1 until uploads move to object storage and rate limits to a shared store.
+  replicas: 1
   selector:
     matchLabels:
       app: venturelens-api
@@ -13,6 +14,8 @@ spec:
       labels:
         app: venturelens-api
     spec:
+      securityContext:
+        fsGroup: 1000
       containers:
         - name: fastapi
           image: 123456789012.dkr.ecr.us-east-1.amazonaws.com/venturelens-api:latest
@@ -25,34 +28,33 @@ spec:
             limits:
               cpu: "2"
               memory: "4Gi"
+          readinessProbe:
+            httpGet: {path: /api/ready, port: 8000}
+          livenessProbe:
+            httpGet: {path: /api/health, port: 8000}
+          volumeMounts:
+            - {name: documents, mountPath: /app/storage}
           envFrom:
             - secretRef:
                 name: venturelens-secrets
+      volumes:
+        - name: documents
+          persistentVolumeClaim:
+            claimName: venturelens-documents
   strategy:
     canary:
+      maxSurge: 0
+      maxUnavailable: 1
       steps:
-      - setWeight: 20
-      # Pause indefinitely, wait for manual promotion via ArgoCD UI
-      - pause: {}
-      - setWeight: 50
-      - pause: {duration: 10m}
+        - setWeight: 100
 ---
-apiVersion: autoscaling/v2
-kind: HorizontalPodAutoscaler
+apiVersion: v1
+kind: PersistentVolumeClaim
 metadata:
-  name: venturelens-api-hpa
+  name: venturelens-documents
   namespace: production
 spec:
-  scaleTargetRef:
-    apiVersion: argoproj.io/v1alpha1
-    kind: Rollout
-    name: venturelens-api
-  minReplicas: 3
-  maxReplicas: 10
-  metrics:
-  - type: Resource
-    resource:
-      name: cpu
-      target:
-        type: Utilization
-        averageUtilization: 70
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 50Gi
