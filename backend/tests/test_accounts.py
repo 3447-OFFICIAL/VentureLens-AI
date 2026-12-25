@@ -147,3 +147,16 @@ def test_figures_absent_from_the_quote_are_reported():
     quote = "Annual recurring revenue reached 840,000 dollars with 11 paying customers"
     assert unsupported_figures("ARR is $840K from 11 customers", quote) == []
     assert unsupported_figures("ARR is $1.2 million", quote) == ["1.2 million"]
+
+
+async def test_a_person_can_move_between_firms(client, other):
+    first = await invite(client)  # never accepted
+    assert (await client.delete(f"{API}/firm/members/{first['id']}")).status_code == 204
+    second = await invite(other)
+    async with new_client() as member:
+        stale = {"token": token_of(first["invite_path"]), "password": PASSWORD}
+        assert (await member.post(f"{API}/auth/accept", json=stale)).status_code == 400
+        fresh = {"token": token_of(second["invite_path"]), "password": PASSWORD}
+        response = await member.post(f"{API}/auth/accept", json=fresh)
+        assert response.status_code == 204, response.text
+    assert (await other.get(f"{API}/firm/audit/verify")).json()["intact"] is True

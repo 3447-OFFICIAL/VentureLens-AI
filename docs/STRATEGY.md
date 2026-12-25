@@ -62,7 +62,7 @@ platform teams. One partner referring another is the channel that matters.
 |---|---|---|
 | Weeks 1 to 2 | Add the API key, build an evaluation set of 30 hand-checked documents | 90% of claims judged supported |
 | Weeks 3 to 6 | Host with TLS and backups; 3 design partners | Weekly use by 2 of them |
-| Weeks 7 to 12 | Invitations, SSO, OCR, penetration test | First paid pilot |
+| Weeks 7 to 12 | SSO, enforced 2FA, penetration test | First paid pilot |
 | Months 4 to 6 | CRM and email import, SOC 2 preparation | 10 paying funds |
 
 ## Survival
@@ -77,8 +77,12 @@ platform teams. One partner referring another is the channel that matters.
 
 ## Next build, in order
 
-1. Evaluation harness for claim accuracy. Without it quality is opinion.
-2. Email invitations, password reset, SSO, MFA.
-3. OCR and spreadsheet ingestion; then numeric checks of claims against figures.
+Done since the first release: evaluation harness, invitations, password reset, two-factor sign-in,
+OCR, Word and Excel files, a figure check, CSV import and export.
+
+
+1. Run the evaluation with a real key, grow it to 30 hand-checked documents and track the results.
+2. Single sign-on, and a firm setting that requires two-factor sign-in.
+3. Object storage and shared rate limits, so the API can run as several copies.
 4. Semantic search, if the evaluation shows keyword search missing evidence.
-5. CRM import and portfolio company reporting links.
+5. CRM and email sync, and portfolio company reporting links.
