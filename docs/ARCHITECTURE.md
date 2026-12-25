@@ -38,6 +38,9 @@ check this against your NDAs.
 - **Isolation:** the ORM filters every firm-owned query and fails closed; Postgres row-level security
   repeats the rule. The database role must not be a superuser.
 - **Sessions:** HttpOnly SameSite=Strict cookie, custom header on writes, membership re-read per request.
+  A password change or reset signs out every other session.
+- **Accounts:** one-time links are stored as hashes and carried after `#`. TOTP codes cannot be replayed.
+  Admins can act only on members below their own role.
 - **Uploads:** type and size limits, server-chosen paths. Put a request size limit on your proxy too.
 - **Prompt injection:** documents are delimited and declared untrusted, the model has no tools, and
   quotes are checked in code. A hostile document can still skew a rating or the committee text.
@@ -48,5 +51,4 @@ check this against your NDAs.
 
 ## Before a paying customer
 
-Object storage, shared rate limits, SSO and MFA, email invitations, encrypted backups with a tested
-restore, error tracking and alerts, a penetration test, a data processing agreement, then SOC 2.
+Object storage, shared rate limits, SSO, enforced MFA, encrypted off-site backups, error tracking and alerts, a penetration test, a data processing agreement, then SOC 2.

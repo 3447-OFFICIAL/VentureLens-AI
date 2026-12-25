@@ -164,7 +164,8 @@ async def accept(body: Accept, request: Request, db: DB):
     user.password_hash = hash_password(body.password)
     user.session_version += 1
     others = (await db.execute(select(AccessToken).where(
-        AccessToken.user_id == user.id, AccessToken.used_at.is_(None)))).scalars()
+        AccessToken.user_id == user.id, AccessToken.tenant_id == link.tenant_id,
+        AccessToken.used_at.is_(None)))).scalars()
     for other in others:
         other.used_at = now()
     await db.commit()

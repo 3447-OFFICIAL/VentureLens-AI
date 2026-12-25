@@ -10,7 +10,7 @@ from ..core.config import settings
 from ..core.database import GENESIS, entry_hash
 from ..core.links import NO_PASSWORD, new_link
 from ..deps import DB, Admin, Auth, Limit, Offset
-from ..models import ROLES, AuditLog, Membership, User
+from ..models import ROLES, AccessToken, AuditLog, Membership, User, now
 
 router = APIRouter(prefix="/firm", tags=["firm"])
 
@@ -115,6 +115,12 @@ async def remove_member(user_id: uuid.UUID, context: Admin, db: DB):
     if target.role == "owner" or target.user_id == context.user.id:
         raise HTTPException(400, "The owner and your own account cannot be removed")
     await _manageable(db, context, user_id)
+    # Outstanding links must not come back to life if the person is added again.
+    links = (await db.execute(select(AccessToken).where(
+        AccessToken.tenant_id == context.tenant.id, AccessToken.user_id == user_id,
+        AccessToken.used_at.is_(None)))).scalars()
+    for link in links:
+        link.used_at = now()
     await db.delete(target)
     await db.commit()
 

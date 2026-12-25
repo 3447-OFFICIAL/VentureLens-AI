@@ -45,3 +45,4 @@ playwright-report/
 !.env.example
 
 backend/eval/report.md
+backups/

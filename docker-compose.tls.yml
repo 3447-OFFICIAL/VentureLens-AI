@@ -1,0 +1,22 @@
+# docker compose -f docker-compose.yml -f docker-compose.tls.yml up -d --build
+services:
+  api:
+    environment:
+      TRUST_PROXY: "true"
+      APP_URL: https://${DOMAIN:?set DOMAIN in .env}
+  proxy:
+    image: caddy:2-alpine
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN in .env}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    depends_on:
+      - web
+    restart: unless-stopped
+
+volumes:
+  caddy_data:

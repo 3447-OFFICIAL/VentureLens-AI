@@ -5,11 +5,13 @@ committee votes, portfolio returns and an audit trail.
 
 ## What it does
 
-- **Data room and analysis.** Upload documents. Claude assesses six categories, and a claim is kept
+- **Data room and analysis.** Upload PDF (scans included), Word, Excel, CSV or text. Claude assesses six categories, and a claim is kept
   only if its quote is found word for word in the cited passage. Scores are computed in code.
 - **Ask the data room.** Answers with the source passages beside them.
 - **Committee.** One vote per signed-in member. A deal cannot close until the quorum approves.
 - **Portfolio.** MOIC, DPI and gross IRR from booked cash flows; runway alerts from metrics.
+- **Accounts.** Invite links, password reset, two-factor sign-in, four roles.
+- **CSV.** Import companies from a spreadsheet and export them.
 - **Records.** Point-in-time metrics, analyses that are never edited, a hash-chained audit log.
 
 ## Run it
@@ -22,10 +24,40 @@ docker compose up --build
 Open http://localhost:3000 and create your firm. Without an API key everything works except the
 AI analysis and written answers. Secure cookies need HTTPS or `localhost`.
 
+### With HTTPS on a server
+
+Point your domain at the server, set `DOMAIN` in `.env`, then:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.tls.yml up -d --build
+```
+
+### Back up and restore
+
+```bash
+scripts/backup.sh
+```
+
+```bash
+scripts/restore.sh backups/<folder> --yes
+```
+
+Restoring replaces all current data. Backups are not encrypted: encrypt them and store them
+elsewhere.
+
+### Check AI accuracy
+
+With `ANTHROPIC_API_KEY` set, this calls Claude (billed) on a synthetic data room and writes
+`backend/eval/report.md` for you to mark:
+
+```bash
+cd backend && python -m eval.run
+```
+
 ## Develop
 
 ```bash
-cd backend && pip install -r requirements-dev.txt && SEED_DEMO=true uvicorn main:app --reload
+cd backend && pip install -r requirements-dev.txt && SEED_DEMO=true uvicorn main:app --reload   # tesseract-ocr for scanned PDFs
 ```
 
 ```bash
@@ -52,9 +84,9 @@ row-level security test. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and
 ## Known limits
 
 - One API process: uploads are on local disk and rate limits are in memory.
-- No email: no invitations or password reset. Admins hand out a temporary password, shown once.
-  A removed member's email cannot be added again.
-- No single sign-on or multi-factor authentication. No OCR for scanned PDFs.
+- No single sign-on, and a firm cannot yet require two-factor sign-in.
+- Two-factor secrets are stored in the database without separate encryption.
+- OCR reads English, up to 100 scanned pages a file.
 - Keyword search (BM25), not semantic search.
 - Claude calls have been tested against a stand-in server, not yet with a real API key.
 - `k8s/` and `infra/` are untested templates. They would create billable AWS resources.
