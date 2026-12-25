@@ -1,16 +1,27 @@
 "use client";
 
 import Link from "next/link";
+import { useState } from "react";
 import { Field, Form, Input } from "@/components/ui";
-import { api } from "@/lib/api";
+import { api, useData } from "@/lib/api";
 
 export function AuthForm({ mode }: { mode: "login" | "signup" }) {
   const signup = mode === "signup";
+  const [needsCode, setNeedsCode] = useState(false);
+  const { data: config } = useData<{ email: boolean }>("/auth/config");
+
   return (
     <main className="mx-auto flex min-h-screen w-full max-w-sm flex-col justify-center p-6">
       <h1 className="mb-6 text-2xl font-semibold">{signup ? "Create your firm" : "Sign in to VentureLens"}</h1>
-      <Form submit={signup ? "Create account" : "Sign in"} onSubmit={async (v) => {
-        await api(`/auth/${mode}`, "POST", v);
+      {/* Returning early keeps what was typed, ready for the second step. */}
+      <Form submit={signup ? "Create account" : "Sign in"} keepValues onSubmit={async (v) => {
+        try {
+          await api(`/auth/${mode}`, "POST", v);
+        } catch (error) {
+          if ((error as Error).message !== "mfa_required") throw error;
+          setNeedsCode(true);
+          return;
+        }
         window.location.assign("/dashboard");
       }}>
         {signup && (
@@ -23,10 +34,20 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
         <Field label={signup ? "Password (10 characters or more)" : "Password"}>
           <Input name="password" type="password" autoComplete={signup ? "new-password" : "current-password"} minLength={signup ? 10 : undefined} required />
         </Field>
+        {needsCode && (
+          <Field label="Code from your authenticator app, or a recovery code">
+            <Input name="code" autoComplete="one-time-code" autoFocus required />
+          </Field>
+        )}
       </Form>
       <p className="mt-4 text-sm text-muted-foreground">
         {signup ? <Link href="/login" className="underline">Already have an account? Sign in</Link> : <Link href="/signup" className="underline">New here? Create your firm</Link>}
       </p>
+      {!signup && (
+        <p className="mt-2 text-sm text-muted-foreground">
+          {config?.email ? <Link href="/forgot" className="underline">Forgot your password?</Link> : "Forgot your password? Ask your firm’s admin for a link."}
+        </p>
+      )}
     </main>
   );
 }

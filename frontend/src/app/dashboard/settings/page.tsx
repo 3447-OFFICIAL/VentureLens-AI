@@ -8,6 +8,7 @@ import type { Member } from "@/lib/types";
 
 type Thesis = { sectors: string[]; stages: string[]; min_check: number | null; max_check: number | null; quorum: number };
 type Entry = { seq: number; at: string; actor: string; action: string; resource: string };
+const rank = (role: string) => ["viewer", "member", "admin", "owner"].indexOf(role);
 const list = (value = "") => value.split(",").map((s) => s.trim()).filter(Boolean);
 
 function Audit() {
@@ -33,11 +34,12 @@ function Audit() {
 }
 
 export default function Settings() {
-  const { isAdmin, id } = useMe();
+  const { isAdmin, id, role } = useMe();
   const thesis = useData<Thesis>("/firm/thesis");
   const members = useData<Member[]>("/firm/members");
   const action = useAction();
-  const [password, setPassword] = useState("");
+  const [link, setLink] = useState<{ note: string; url: string }>();
+  const share = (note: string, path: string) => setLink({ note, url: `${window.location.origin}${path}` });
 
   return (
     <>
@@ -65,14 +67,24 @@ export default function Settings() {
           {!members.data ? <Loading error={members.error} /> : (
             <ul className="divide-y divide-border text-sm">
               {members.data.map((m) => (
-                <li key={m.id} className="flex items-center justify-between gap-2 py-2">
+                <li key={m.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
                   <span>{m.full_name} <span className="text-xs text-muted-foreground">{m.email} · {m.role}</span></span>
-                  {isAdmin && m.role !== "owner" && m.id !== id && (
-                    <Button variant="danger" onClick={async () => {
-                      if (!window.confirm(`Remove ${m.full_name}?`)) return;
-                      await action.run(() => api(`/firm/members/${m.id}`, "DELETE"));
-                      members.reload();
-                    }}>Remove</Button>
+                  {isAdmin && rank(m.role) < rank(role) && m.id !== id && (
+                    <span className="flex flex-wrap justify-end gap-2">
+                      <Button variant="ghost" onClick={() => action.run(async () => {
+                        const r = await api<{ path: string }>(`/firm/members/${m.id}/reset-link`, "POST");
+                        share(`Password link for ${m.email}`, r.path);
+                      })}>Password link</Button>
+                      <Button variant="ghost" onClick={async () => {
+                        if (!window.confirm(`Turn off two-factor sign-in for ${m.full_name}? Only do this if they lost their device.`)) return;
+                        await action.run(() => api(`/firm/members/${m.id}/mfa`, "DELETE"));
+                      }}>Reset 2FA</Button>
+                      <Button variant="danger" onClick={async () => {
+                        if (!window.confirm(`Remove ${m.full_name}?`)) return;
+                        await action.run(() => api(`/firm/members/${m.id}`, "DELETE"));
+                        members.reload();
+                      }}>Remove</Button>
+                    </span>
                   )}
                 </li>
               ))}
@@ -80,8 +92,8 @@ export default function Settings() {
           )}
           {isAdmin && (
             <Form submit="Add member" className="mt-4" onSubmit={async (v) => {
-              const added = await api<{ temporary_password: string }>("/firm/members", "POST", v);
-              setPassword(`Temporary password for ${v.email}: ${added.temporary_password} (shown once)`);
+              const added = await api<{ invite_path: string; emailed: boolean }>("/firm/members", "POST", v);
+              share(added.emailed ? `Invitation emailed to ${v.email}. Link` : `Send this link to ${v.email}`, added.invite_path);
               members.reload();
             }}>
               <div className="grid gap-3 sm:grid-cols-3">
@@ -91,7 +103,13 @@ export default function Settings() {
               </div>
             </Form>
           )}
-          {password && <p role="status" className="mt-2 rounded-md border border-amber-900 p-2 text-sm break-all">{password}</p>}
+          {link && (
+            <div role="status" className="mt-3 space-y-1">
+              <Field label={`${link.note} (shown once, works once)`}>
+                <Input readOnly value={link.url} onFocus={(e) => e.target.select()} />
+              </Field>
+            </div>
+          )}
         </Card>
         {isAdmin && <Audit />}
       </div>

@@ -56,7 +56,7 @@ def grade(case: dict, result: dict) -> dict:
 
 
 async def run_case(path: Path, llm) -> str:
-    case = json.loads(path.read_text())
+    case = json.loads(path.read_text())  # noqa: ASYNC240 (a command-line tool; nothing else runs)
     state = await build_graph(evidence_for(case), llm).ainvoke(
         {"company": case["company"], "stage": case["stage"]})
     result = state["result"]

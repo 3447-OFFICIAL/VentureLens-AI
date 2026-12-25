@@ -44,8 +44,8 @@ export function DataRoom({ companyId }: { companyId: string }) {
               <option value="registry">Official registry</option>
             </Select>
           </Field>
-          <Field label="Upload PDF, TXT, MD or CSV">
-            <Input type="file" multiple accept=".pdf,.txt,.md,.csv" disabled={upload.busy} onChange={(e) => send(e.target)} />
+          <Field label="Upload PDF, Word, Excel, CSV or text">
+            <Input type="file" multiple accept=".pdf,.txt,.md,.csv,.docx,.xlsx" disabled={upload.busy} onChange={(e) => send(e.target)} />
           </Field>
         </div>
       )}
