@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import { expect, test } from "@playwright/test";
 
 const DOCUMENT = `Annual recurring revenue reached 840,000 dollars with 11 paying customers.
@@ -31,13 +32,13 @@ test("a firm takes a company from first look to a closed deal", async ({ page })
 
   await nav("Companies");
   await page.getByLabel("Name", { exact: true }).fill("Ledgerline");
-  await page.getByLabel("Sector").fill("Fintech");
+  await page.getByLabel("Sector", { exact: true }).fill("Fintech");
   await page.getByRole("button", { name: "Add company" }).click();
   await page.getByRole("link", { name: /Ledgerline/ }).click();
   await expect(page.getByText("Fits thesis")).toBeVisible();
 
   await tab("Data room");
-  await page.getByLabel("Upload PDF, TXT, MD or CSV").setInputFiles({ name: "room.txt", mimeType: "text/plain", buffer: Buffer.from(DOCUMENT) });
+  await page.getByLabel("Upload PDF, Word, Excel, CSV or text").setInputFiles({ name: "room.txt", mimeType: "text/plain", buffer: Buffer.from(DOCUMENT) });
   await expect(page.getByText("indexed", { exact: true })).toBeVisible({ timeout: 15_000 });
 
   await tab("Analysis");
@@ -108,3 +109,55 @@ test("a firm takes a company from first look to a closed deal", async ({ page })
   await expect(page).toHaveURL(/\/login$/);
   expect(problems).toEqual([]);
 });
+
+test("an invited teammate joins and turns on two-factor sign-in", async ({ browser, page }) => {
+  await page.goto("/signup");
+  await page.getByLabel("Your name").fill("Owner");
+  await page.getByLabel("Firm name").fill("Two Factor Capital");
+  await page.getByLabel("Work email").fill(`owner-${Date.now()}@example.com`);
+  await page.getByLabel("Password (10 characters or more)").fill("correct horse battery");
+  await page.getByRole("button", { name: "Create account" }).click();
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Settings" }).click();
+  const email = `bo-${Date.now()}@example.com`;
+  await page.getByLabel("Name", { exact: true }).fill("Bo");
+  await page.getByLabel("Email").fill(email);
+  await page.getByRole("button", { name: "Add member" }).click();
+  const link = await page.getByLabel(/shown once/).inputValue();
+
+  const member = await (await browser.newContext()).newPage();
+  await member.goto(link);
+  await member.getByLabel("New password (10 characters or more)").fill("teammate password");
+  await member.getByRole("button", { name: "Save password" }).click();
+  await member.getByRole("link", { name: "Sign in" }).click();
+  await member.getByLabel("Work email").fill(email);
+  await member.getByLabel("Password", { exact: true }).fill("teammate password");
+  await member.getByRole("button", { name: "Sign in" }).click();
+  await expect(member.getByRole("heading", { name: "Overview" })).toBeVisible();
+
+  await member.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Account" }).click();
+  await member.getByLabel("Your password").fill("teammate password");
+  await member.getByRole("button", { name: "Set up" }).click();
+  const secret = (await member.locator("p.font-mono").innerText()).trim();
+  await member.getByLabel("Code from the app").fill(totp(secret, 0));
+  await member.getByRole("button", { name: "Turn on" }).click();
+  await expect(member.getByText("Save these recovery codes")).toBeVisible();
+
+  await member.getByRole("button", { name: "Sign out" }).click();
+  await member.getByLabel("Work email").fill(email);
+  await member.getByLabel("Password", { exact: true }).fill("teammate password");
+  await member.getByRole("button", { name: "Sign in" }).click();
+  // The code used to enrol cannot be used again, so take the next one.
+  await member.getByLabel(/authenticator app/).fill(totp(secret, 1));
+  await member.getByRole("button", { name: "Sign in" }).click();
+  await expect(member.getByRole("heading", { name: "Overview" })).toBeVisible();
+});
+
+function totp(secret: string, ahead: number) {
+  const bits = [...secret].map((c) => "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".indexOf(c).toString(2).padStart(5, "0")).join("");
+  const key = Buffer.from(bits.match(/.{8}/g)!.map((b) => parseInt(b, 2)));
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30_000) + ahead));
+  const digest = createHmac("sha1", key).update(counter).digest();
+  const offset = digest[digest.length - 1] & 0x0f;
+  return String((digest.readUInt32BE(offset) & 0x7fffffff) % 1_000_000).padStart(6, "0");
+}

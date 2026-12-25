@@ -113,18 +113,19 @@ export function useAction() {
 }
 
 /** A form whose named fields arrive as an object; empty fields are left out. */
-export function Form({ onSubmit, submit, children, className = "" }: {
+export function Form({ onSubmit, submit, children, className = "", keepValues = false }: {
   onSubmit: (values: Record<string, string>) => Promise<unknown>;
   submit: string;
   children: ReactNode;
   className?: string;
+  keepValues?: boolean;
 }) {
   const { busy, error, run } = useAction();
   async function handle(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
     const values = Object.fromEntries([...new FormData(form)].filter(([, v]) => v !== "")) as Record<string, string>;
-    if (await run(() => onSubmit(values))) form.reset();
+    if ((await run(() => onSubmit(values))) && !keepValues) form.reset();
   }
   return (
     <form onSubmit={handle} className={`space-y-3 ${className}`}>

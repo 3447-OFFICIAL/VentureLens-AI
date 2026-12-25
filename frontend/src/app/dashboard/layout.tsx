@@ -15,6 +15,7 @@ const NAV = [
   ["/dashboard/portfolio", "Portfolio"],
   ["/dashboard/tasks", "Tasks"],
   ["/dashboard/settings", "Settings"],
+  ["/dashboard/account", "Account"],
 ];
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {

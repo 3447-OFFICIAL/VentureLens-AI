@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useMe } from "@/components/me";
-import { Card, Empty, Field, Form, Input, Loading, PageHeader, TextArea } from "@/components/ui";
+import { Card, Empty, ErrorNote, Field, Form, Input, Loading, PageHeader, TextArea, useAction } from "@/components/ui";
 import { api, useData } from "@/lib/api";
 import type { Company } from "@/lib/types";
 
@@ -12,9 +12,27 @@ export default function Companies() {
   const [query, setQuery] = useState("");
   const { data, error, reload } = useData<Company[]>(`/companies?q=${encodeURIComponent(query)}`);
 
+  const upload = useAction();
+  const [imported, setImported] = useState<string>();
+
+  async function importFile(input: HTMLInputElement) {
+    const file = input.files?.[0];
+    if (!file) return;
+    const body = new FormData();
+    body.append("file", file);
+    setImported(undefined);
+    await upload.run(async () => {
+      const r = await api<{ created: number; skipped: number; errors: string[] }>("/companies/import", "POST", body);
+      setImported([`Added ${r.created}, skipped ${r.skipped} already listed.`, ...r.errors].join(" "));
+    });
+    input.value = "";
+    reload();
+  }
+
   return (
     <>
-      <PageHeader title="Companies" subtitle="Every company your firm is looking at or has backed." />
+      <PageHeader title="Companies" subtitle="Every company your firm is looking at or has backed."
+        actions={<a href="/api/v1/companies/export.csv" className="text-sm underline">Export CSV</a>} />
       <div className="grid gap-6 xl:grid-cols-[1fr_20rem]">
         <Card>
           <Input type="search" aria-label="Search companies" placeholder="Search by name" value={query} onChange={(e) => setQuery(e.target.value)} />
@@ -33,6 +51,7 @@ export default function Companies() {
           )}
         </Card>
         {canWrite && (
+          <div className="space-y-6">
           <Card title="Add a company">
             <Form submit="Add company" onSubmit={async (v) => { await api("/companies", "POST", v); reload(); }}>
               <Field label="Name"><Input name="name" required maxLength={160} /></Field>
@@ -42,6 +61,14 @@ export default function Companies() {
               <Field label="Description"><TextArea name="description" maxLength={4000} /></Field>
             </Form>
           </Card>
+          <Card title="Import a spreadsheet">
+            <Field label="CSV with a name column; website, sector, stage and description are optional">
+              <Input type="file" accept=".csv" disabled={upload.busy} onChange={(e) => importFile(e.target)} />
+            </Field>
+            <p role="status" className="mt-2 text-sm">{imported}</p>
+            <ErrorNote message={upload.error} />
+          </Card>
+          </div>
         )}
       </div>
     </>

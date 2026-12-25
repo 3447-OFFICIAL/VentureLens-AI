@@ -39,6 +39,9 @@ export function AnalysisView({ analysis }: { analysis: Analysis }) {
               {finding.claims.map((claim, i) => (
                 <li key={i} className="text-sm">
                   <p>{claim.claim}</p>
+                  {!!claim.unsupported_figures?.length && (
+                    <p className="text-xs text-amber-300">Check this: {claim.unsupported_figures.join(", ")} does not appear in the quote.</p>
+                  )}
                   <blockquote className="mt-1 border-l-2 border-primary pl-3 text-muted-foreground">
                     “{claim.quote}”
                     <footer className="text-xs">
@@ -48,6 +51,9 @@ export function AnalysisView({ analysis }: { analysis: Analysis }) {
                 </li>
               ))}
             </ul>
+            {!!finding.dropped && (
+              <p className="mt-2 text-xs text-muted-foreground">Claims removed because their quote was not found: {finding.dropped}</p>
+            )}
             {finding.claims.length === 0 && finding.passages.length === 0 && (
               <p className="text-sm text-muted-foreground">Nothing in the data room covers this.</p>
             )}

@@ -1,16 +1,16 @@
-export type Me = { id: string; full_name: string; email: string; role: "viewer" | "member" | "admin" | "owner"; firm: { id: string; name: string }; ai_enabled: boolean };
+export type Me = { id: string; full_name: string; email: string; role: "viewer" | "member" | "admin" | "owner"; firm: { id: string; name: string }; ai_enabled: boolean; mfa_enabled: boolean };
 export type Company = { id: string; name: string; website: string | null; sector: string | null; stage: string; description: string | null; created_at: string };
 export type Deal = { id: string; company_id: string; company_name: string; stage: string; amount: number; version: number };
 export type Member = { id: string; full_name: string; email: string; role: string };
 export type Doc = { id: string; filename: string; source_type: string; status: string; error: string | null; size: number; sha256: string; created_at: string };
 export type Job = { id: string; status: "queued" | "running" | "done" | "failed"; error: string | null; analysis_id: string | null };
 export type AnalysisSummary = { id: string; company_id: string; company_name: string; score: number | null; coverage: number; model: string | null; prompt_version: string; created_at: string };
-export type Claim = { claim: string; quote: string; filename: string; page: number | null; source_type: string; document_id: string };
+export type Claim = { unsupported_figures?: string[]; claim: string; quote: string; filename: string; page: number | null; source_type: string; document_id: string };
 export type Analysis = AnalysisSummary & {
   memo: string;
   result: {
     categories: Record<string, { title: string; weight: number; final: number | null; notes: string[] }>;
-    findings: Record<string, { retrieved: number; claims: Claim[]; passages: { filename: string; text: string }[]; error: string | null }>;
+    findings: Record<string, { dropped?: number; retrieved: number; claims: Claim[]; passages: { filename: string; text: string }[]; error: string | null }>;
     committee: string;
     review_error: string | null;
   };
