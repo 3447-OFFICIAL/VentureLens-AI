@@ -5,7 +5,7 @@ import {
   BookOpen, Sparkles 
 } from "lucide-react";
 import { useState, useRef, useEffect } from "react";
-import { fetchWithAuth } from "@/lib/api";
+import { fetchWithAuth, readEvents } from "@/lib/api";
 
 interface StepLog {
   id: string;
@@ -54,10 +54,7 @@ export default function PerplexityAIModule() {
     setSearching(true);
     setShowResults(true);
     setAnswer("");
-    setCitations([
-      { filename: `${userQuery.slice(0, 15).replace(/\s+/g, '_')}_data_room.pdf` },
-      { filename: "Portfolio_Telemetry.json" }
-    ]);
+    setCitations([]);
     setSteps([{ id: "init", message: "Connecting to multi-agent specialist network...", done: false }]);
 
     try {
@@ -70,42 +67,21 @@ export default function PerplexityAIModule() {
         throw new Error(`AI Gateway responded with ${response.status}`);
       }
 
-      const reader = response.body?.getReader();
-      const decoder = new TextDecoder();
-
-      if (reader) {
-        let done = false;
-        let streamedText = "";
-
-        while (!done) {
-          const { value, done: streamDone } = await reader.read();
-          done = streamDone;
-          if (value) {
-            const chunk = decoder.decode(value, { stream: true });
-            const lines = chunk.split("\n");
-
-            for (let i = 0; i < lines.length; i++) {
-              const line = lines[i].trim();
-              if (line.startsWith("event: step")) {
-                const nextLine = lines[i + 1]?.trim();
-                if (nextLine?.startsWith("data: ")) {
-                  try {
-                    const stepData = JSON.parse(nextLine.replace("data: ", ""));
-                    setSteps(prev => [
-                      ...prev.map(s => ({ ...s, done: true })),
-                      { id: stepData.step || Math.random().toString(), message: stepData.message, done: false }
-                    ]);
-                  } catch {}
-                }
-              } else if (line.startsWith("data: ") && line !== "data: [DONE]") {
-                const token = line.replace("data: ", "");
-                streamedText += token;
-                setAnswer(streamedText);
-              }
-            }
-          }
+      let streamedText = "";
+      await readEvents(response, (event, data) => {
+        if (event === "step") {
+          const stepData = JSON.parse(data);
+          setSteps(prev => [
+            ...prev.map(s => ({ ...s, done: true })),
+            { id: stepData.step, message: stepData.message, done: false }
+          ]);
+        } else if (event === "sources") {
+          setCitations(JSON.parse(data));
+        } else if (event === "message") {
+          streamedText += data;
+          setAnswer(streamedText);
         }
-      }
+      });
       setSteps(prev => prev.map(s => ({ ...s, done: true })));
     } catch (err: any) {
       setAnswer(`Encountered an issue executing multi-agent reasoning: ${err.message || "Network Error"}`);
@@ -223,7 +199,7 @@ export default function PerplexityAIModule() {
                        </div>
                        <div>
                          <h3 className="text-sm font-bold text-white">Synthesized Agent Findings</h3>
-                         <p className="text-[10px] text-emerald-400 font-medium">10 Specialists Synchronized</p>
+                         <p className="text-[10px] text-emerald-400 font-medium">Answered from the data room</p>
                        </div>
                      </div>
                    </div>

@@ -31,3 +31,7 @@ yarn-error.log*
 # OS
 .DS_Store
 Thumbs.db
+
+# Uploaded data room files
+backend/uploads/
+backend/storage/
