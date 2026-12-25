@@ -73,3 +73,28 @@ export const api = {
     return res.json();
   },
 };
+
+/** Read Server-Sent Events, keeping events split across network chunks and multi-line data. */
+export async function readEvents(response: Response, onEvent: (event: string, data: string) => void) {
+  const reader = response.body?.getReader();
+  if (!reader) return;
+  const decoder = new TextDecoder();
+  let buffer = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) return;
+    buffer += decoder.decode(value, { stream: true });
+    const blocks = buffer.split("\n\n");
+    buffer = blocks.pop() ?? "";
+    for (const block of blocks) {
+      let event = "message";
+      const data: string[] = [];
+      for (const line of block.split("\n")) {
+        if (line.startsWith("event: ")) event = line.slice(7);
+        else if (line.startsWith("data: ")) data.push(line.slice(6));
+      }
+      const text = data.join("\n");
+      if (text !== "[DONE]") onEvent(event, text);
+    }
+  }
+}
