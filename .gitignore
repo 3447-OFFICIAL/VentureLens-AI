@@ -37,3 +37,8 @@ backend/uploads/
 backend/storage/
 
 storage/
+
+# tests
+test-results/
+playwright-report/
+*.db

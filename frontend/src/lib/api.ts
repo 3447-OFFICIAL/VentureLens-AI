@@ -1,81 +1,58 @@
-// Centralized typed API client for VentureLens AI
+"use client";
 
-export const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8000/api/v1';
+import { useCallback, useEffect, useState } from "react";
 
 export class APIError extends Error {
-  status: number;
-  data?: Record<string, unknown>;
-
-  constructor(status: number, message: string, data?: Record<string, unknown>) {
+  constructor(public status: number, message: string) {
     super(message);
-    this.status = status;
-    this.data = data;
-    this.name = 'APIError';
   }
 }
 
-export async function fetchWithAuth(endpoint: string, options: RequestInit = {}) {
-  const token = typeof window !== 'undefined' ? localStorage.getItem('access_token') : null;
-  
-  const headers = new Headers(options.headers);
-  if (!headers.has('Content-Type') && !(options.body instanceof FormData)) {
-    headers.set('Content-Type', 'application/json');
-  }
-  
-  if (token && !headers.has('Authorization')) {
-    headers.set('Authorization', `Bearer ${token}`);
-  }
-
-  const url = endpoint.startsWith('http') ? endpoint : `${API_BASE_URL}${endpoint.startsWith('/') ? '' : '/'}${endpoint}`;
-
-  const response = await fetch(url, {
-    ...options,
+export async function request(path: string, method = "GET", body?: unknown): Promise<Response> {
+  const form = body instanceof FormData;
+  const headers: Record<string, string> = { "X-Requested-With": "venturelens" };
+  if (body !== undefined && !form) headers["Content-Type"] = "application/json";
+  const response = await fetch(`/api/v1${path}`, {
+    method,
     headers,
+    body: body === undefined ? undefined : form ? (body as FormData) : JSON.stringify(body),
   });
-
   if (!response.ok) {
-    let errorData: Record<string, unknown> = {};
-    try {
-      errorData = await response.json();
-    } catch {
-      errorData = { detail: response.statusText };
-    }
-    const message = (errorData.detail as string) || (errorData.title as string) || `Request failed with status ${response.status}`;
-    throw new APIError(response.status, message, errorData);
+    // A failed sign-in also returns 401; every other 401 means the session is gone.
+    if (response.status === 401 && path !== "/auth/login") window.location.assign("/login");
+    const detail = (await response.json().catch(() => null))?.detail;
+    const message = Array.isArray(detail)
+      ? detail.map((d) => `${d.loc?.at(-1) ?? "Input"}: ${d.msg}`).join(". ")
+      : detail;
+    throw new APIError(response.status, message || `Request failed (${response.status})`);
   }
-
   return response;
 }
 
-export const api = {
-  get: async <T = any>(endpoint: string, options?: RequestInit): Promise<T> => {
-    const res = await fetchWithAuth(endpoint, { ...options, method: 'GET' });
-    return res.json();
-  },
-  post: async <T = any>(endpoint: string, data?: any, options?: RequestInit): Promise<T> => {
-    const body = data instanceof FormData ? data : JSON.stringify(data ?? {});
-    const res = await fetchWithAuth(endpoint, { ...options, method: 'POST', body });
-    return res.json();
-  },
-  patch: async <T = any>(endpoint: string, data?: any, options?: RequestInit): Promise<T> => {
-    const body = data instanceof FormData ? data : JSON.stringify(data ?? {});
-    const res = await fetchWithAuth(endpoint, { ...options, method: 'PATCH', body });
-    return res.json();
-  },
-  put: async <T = any>(endpoint: string, data?: any, options?: RequestInit): Promise<T> => {
-    const body = data instanceof FormData ? data : JSON.stringify(data ?? {});
-    const res = await fetchWithAuth(endpoint, { ...options, method: 'PUT', body });
-    return res.json();
-  },
-  delete: async <T = any>(endpoint: string, options?: RequestInit): Promise<T> => {
-    const res = await fetchWithAuth(endpoint, { ...options, method: 'DELETE' });
-    if (res.status === 204) return {} as T;
-    return res.json();
-  },
-};
+export async function api<T = unknown>(path: string, method = "GET", body?: unknown): Promise<T> {
+  const response = await request(path, method, body);
+  return (response.status === 204 ? undefined : await response.json()) as T;
+}
 
-/** Read Server-Sent Events, keeping events split across network chunks and multi-line data. */
-export async function readEvents(response: Response, onEvent: (event: string, data: string) => void) {
+export function useData<T>(path: string) {
+  const [state, setState] = useState<{ path: string; data?: T; error?: string }>({ path });
+  const [version, setVersion] = useState(0);
+  useEffect(() => {
+    let live = true;
+    api<T>(path)
+      .then((data) => live && setState({ path, data }))
+      .catch((error: Error) => live && setState({ path, error: error.message }));
+    return () => {
+      live = false;
+    };
+  }, [path, version]);
+  const reload = useCallback(() => setVersion((v) => v + 1), []);
+  const current = state.path === path ? state : { path, data: undefined, error: undefined };
+  return { data: current.data, error: current.error, reload };
+}
+
+/** Read Server-Sent Events, keeping events that are split across network chunks. */
+export async function readEvents(response: Response, onEvent: (event: string, data: unknown) => void) {
   const reader = response.body?.getReader();
   if (!reader) return;
   const decoder = new TextDecoder();
@@ -87,14 +64,9 @@ export async function readEvents(response: Response, onEvent: (event: string, da
     const blocks = buffer.split("\n\n");
     buffer = blocks.pop() ?? "";
     for (const block of blocks) {
-      let event = "message";
-      const data: string[] = [];
-      for (const line of block.split("\n")) {
-        if (line.startsWith("event: ")) event = line.slice(7);
-        else if (line.startsWith("data: ")) data.push(line.slice(6));
-      }
-      const text = data.join("\n");
-      if (text !== "[DONE]") onEvent(event, text);
+      const event = /^event: (.*)$/m.exec(block)?.[1] ?? "message";
+      const data = /^data: (.*)$/m.exec(block)?.[1];
+      if (data !== undefined) onEvent(event, JSON.parse(data));
     }
   }
 }
