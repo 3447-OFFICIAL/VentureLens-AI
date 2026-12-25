@@ -1,194 +1,100 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
-import { 
-  Settings, User, Building2, Key, Shield, Save, Loader2 
-} from "lucide-react";
-import { api } from "@/lib/api";
+import { useState } from "react";
+import { useMe } from "@/components/me";
+import { Button, Card, ErrorNote, Field, Form, Input, Loading, PageHeader, Select, useAction } from "@/components/ui";
+import { api, useData } from "@/lib/api";
+import type { Member } from "@/lib/types";
 
-export default function SettingsModule() {
-  const [activeTab, setActiveTab] = useState("profile");
-  const [saving, setSaving] = useState(false);
-  const [profile, setProfile] = useState({ email: "arjun@venturelens.ai", name: "Arjun Mehta" });
-  
-  useEffect(() => {
-    async function loadProfile() {
-      try {
-        const data = await api.get<{ email: string; id: string }>("/auth/me");
-        if (data?.email) {
-          setProfile({ email: data.email, name: data.email.split("@")[0].toUpperCase() });
-        }
-      } catch (err) {
-        console.error("Failed to load user profile in settings", err);
-      }
-    }
-    loadProfile();
-  }, []);
+type Thesis = { sectors: string[]; stages: string[]; min_check: number | null; max_check: number | null; quorum: number };
+type Entry = { seq: number; at: string; actor: string; action: string; resource: string };
+const list = (value = "") => value.split(",").map((s) => s.trim()).filter(Boolean);
 
-  const handleSave = (e: React.FormEvent) => {
-    e.preventDefault();
-    setSaving(true);
-    setTimeout(() => setSaving(false), 1500);
-  };
+function Audit() {
+  const { data, error } = useData<Entry[]>("/firm/audit");
+  const [result, setResult] = useState("");
+  const action = useAction();
+  return (
+    <Card title="Audit trail" actions={
+      <Button variant="ghost" onClick={() => action.run(async () => {
+        const check = await api<{ intact: boolean; entries: number; broken_at: number | null; head_hash: string }>("/firm/audit/verify");
+        setResult(check.intact ? `Intact: ${check.entries} entries. Head ${check.head_hash.slice(0, 16)}` : `Broken at entry ${check.broken_at}.`);
+      })}>Verify integrity</Button>
+    }>
+      <ErrorNote message={action.error} />
+      <p role="status" className="mb-2 text-sm">{result}</p>
+      {!data ? <Loading error={error} /> : (
+        <ul className="max-h-80 divide-y divide-border overflow-y-auto text-xs">
+          {data.map((e) => <li key={e.seq} className="py-2">#{e.seq} · {new Date(e.at).toLocaleString()} · {e.actor} · {e.action} {e.resource.replaceAll("_", " ")}</li>)}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
+export default function Settings() {
+  const { isAdmin, id } = useMe();
+  const thesis = useData<Thesis>("/firm/thesis");
+  const members = useData<Member[]>("/firm/members");
+  const action = useAction();
+  const [password, setPassword] = useState("");
 
   return (
-    <div className="flex flex-col h-full w-full space-y-6 text-zinc-300 font-sans">
-      
-      {/* Header */}
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-        <div>
-          <h1 className="text-2xl font-bold font-geist tracking-tight text-white flex items-center gap-2">
-            <Settings className="h-6 w-6 text-blue-500" /> Settings
-          </h1>
-          <p className="text-zinc-500 text-xs mt-1">Configure your VentureLens workspace and preferences.</p>
-        </div>
+    <>
+      <PageHeader title="Settings" subtitle="Your fund thesis, team and audit trail." />
+      <div className="grid gap-6 xl:grid-cols-2">
+        <Card title="Fund thesis">
+          {!thesis.data ? <Loading error={thesis.error} /> : (
+            <Form key={JSON.stringify(thesis.data)} submit="Save thesis" onSubmit={async (v) => {
+              if (!isAdmin) throw new Error("Only admins can change the thesis.");
+              await api("/firm/thesis", "PUT", { ...v, sectors: list(v.sectors), stages: list(v.stages) });
+              thesis.reload();
+            }}>
+              <Field label="Sectors (comma separated)"><Input name="sectors" defaultValue={thesis.data.sectors.join(", ")} disabled={!isAdmin} /></Field>
+              <Field label="Stages (comma separated)"><Input name="stages" defaultValue={thesis.data.stages.join(", ")} disabled={!isAdmin} /></Field>
+              <div className="grid gap-3 sm:grid-cols-3">
+                <Field label="Smallest cheque"><Input name="min_check" type="number" min="0" defaultValue={thesis.data.min_check ?? ""} disabled={!isAdmin} /></Field>
+                <Field label="Largest cheque"><Input name="max_check" type="number" min="0" defaultValue={thesis.data.max_check ?? ""} disabled={!isAdmin} /></Field>
+                <Field label="IC quorum"><Input name="quorum" type="number" min="1" max="25" defaultValue={thesis.data.quorum} disabled={!isAdmin} /></Field>
+              </div>
+            </Form>
+          )}
+        </Card>
+        <Card title="Team">
+          <ErrorNote message={action.error} />
+          {!members.data ? <Loading error={members.error} /> : (
+            <ul className="divide-y divide-border text-sm">
+              {members.data.map((m) => (
+                <li key={m.id} className="flex items-center justify-between gap-2 py-2">
+                  <span>{m.full_name} <span className="text-xs text-muted-foreground">{m.email} · {m.role}</span></span>
+                  {isAdmin && m.role !== "owner" && m.id !== id && (
+                    <Button variant="danger" onClick={async () => {
+                      if (!window.confirm(`Remove ${m.full_name}?`)) return;
+                      await action.run(() => api(`/firm/members/${m.id}`, "DELETE"));
+                      members.reload();
+                    }}>Remove</Button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+          {isAdmin && (
+            <Form submit="Add member" className="mt-4" onSubmit={async (v) => {
+              const added = await api<{ temporary_password: string }>("/firm/members", "POST", v);
+              setPassword(`Temporary password for ${v.email}: ${added.temporary_password} (shown once)`);
+              members.reload();
+            }}>
+              <div className="grid gap-3 sm:grid-cols-3">
+                <Field label="Name"><Input name="full_name" required maxLength={120} /></Field>
+                <Field label="Email"><Input name="email" type="email" required /></Field>
+                <Field label="Role"><Select name="role" defaultValue="member"><option value="viewer">Viewer</option><option value="member">Member</option><option value="admin">Admin</option></Select></Field>
+              </div>
+            </Form>
+          )}
+          {password && <p role="status" className="mt-2 rounded-md border border-amber-900 p-2 text-sm break-all">{password}</p>}
+        </Card>
+        {isAdmin && <Audit />}
       </div>
-
-      <div className="flex flex-col lg:flex-row gap-6 items-start">
-        {/* Left Sub-nav */}
-        <div className="w-full lg:w-60 bg-zinc-950/40 border border-border/40 p-2.5 rounded-xl space-y-1">
-          {[
-            { id: "profile", label: "User Profile", icon: User },
-            { id: "org", label: "Organization", icon: Building2 },
-            { id: "keys", label: "API Configuration", icon: Key },
-            { id: "security", label: "Security & MFA", icon: Shield }
-          ].map(tab => (
-            <button
-              key={tab.id}
-              onClick={() => setActiveTab(tab.id)}
-              className={`w-full flex items-center gap-3 px-3 py-2 text-xs font-bold rounded-lg transition-all ${
-                activeTab === tab.id 
-                  ? "bg-blue-600/10 text-blue-400 border border-blue-600/20" 
-                  : "border border-transparent hover:bg-zinc-900/40 text-zinc-400 hover:text-zinc-200"
-              }`}
-            >
-              <tab.icon className="h-4 w-4" />
-              {tab.label}
-            </button>
-          ))}
-        </div>
-
-        {/* Right Settings Pane */}
-        <div className="flex-1 bg-zinc-950/40 border border-border/40 p-6 rounded-xl w-full">
-          <form onSubmit={handleSave} className="space-y-6 max-w-xl">
-            
-            {activeTab === "profile" && (
-              <div className="space-y-4">
-                <h3 className="text-sm font-bold text-zinc-100 uppercase tracking-wider mb-2">User Profile Settings</h3>
-                
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div className="space-y-1.5">
-                    <label className="text-xs text-zinc-500 font-bold">Full Name</label>
-                    <input 
-                      type="text" 
-                      value={profile.name}
-                      onChange={(e) => setProfile({ ...profile, name: e.target.value })}
-                      className="w-full bg-zinc-900 border border-zinc-800 rounded-lg text-xs px-3 py-2 focus:outline-none focus:border-blue-500 text-white font-medium" 
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <label className="text-xs text-zinc-500 font-bold">Work Email</label>
-                    <input 
-                      type="email" 
-                      readOnly
-                      value={profile.email}
-                      className="w-full bg-zinc-900/60 border border-zinc-800/80 rounded-lg text-xs px-3 py-2 text-zinc-500 focus:outline-none font-medium cursor-not-allowed" 
-                    />
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {activeTab === "org" && (
-              <div className="space-y-4">
-                <h3 className="text-sm font-bold text-zinc-100 uppercase tracking-wider mb-2">Organization Workspace</h3>
-                
-                <div className="space-y-4">
-                  <div className="space-y-1.5">
-                    <label className="text-xs text-zinc-500 font-bold">Firm Name</label>
-                    <input 
-                      type="text" 
-                      defaultValue="VentureLens Capital" 
-                      className="w-full bg-zinc-900 border border-zinc-800 rounded-lg text-xs px-3 py-2 focus:outline-none focus:border-blue-500 text-white font-medium" 
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <label className="text-xs text-zinc-500 font-bold">Domain Restriction</label>
-                    <input 
-                      type="text" 
-                      defaultValue="venturelens.ai" 
-                      className="w-full bg-zinc-900 border border-zinc-800 rounded-lg text-xs px-3 py-2 focus:outline-none focus:border-blue-500 text-white font-medium" 
-                    />
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {activeTab === "keys" && (
-              <div className="space-y-4">
-                <h3 className="text-sm font-bold text-zinc-100 uppercase tracking-wider mb-2">External API Integration Keys</h3>
-                <p className="text-zinc-500 text-[10px] leading-relaxed">Required for background data enrichment, OpenAI multi-agent analysis, and Qdrant vector store syncing.</p>
-                
-                <div className="space-y-4">
-                  <div className="space-y-1.5">
-                    <label className="text-xs text-zinc-500 font-bold">OpenAI API Key</label>
-                    <input 
-                      type="password" 
-                      placeholder="••••••••••••••••••••••••••••••••" 
-                      className="w-full bg-zinc-900 border border-zinc-800 rounded-lg text-xs px-3 py-2 focus:outline-none focus:border-blue-500 text-white font-mono" 
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <label className="text-xs text-zinc-500 font-bold">Qdrant Host URL</label>
-                    <input 
-                      type="text" 
-                      defaultValue="http://localhost:6333" 
-                      className="w-full bg-zinc-900 border border-zinc-800 rounded-lg text-xs px-3 py-2 focus:outline-none focus:border-blue-500 text-white font-mono" 
-                    />
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {activeTab === "security" && (
-              <div className="space-y-4">
-                <h3 className="text-sm font-bold text-zinc-100 uppercase tracking-wider mb-2">Security & Identity</h3>
-                <div className="flex items-center justify-between p-3.5 bg-zinc-900/40 border border-zinc-850 rounded-lg">
-                  <div>
-                    <p className="text-xs font-bold text-zinc-200">Two-Factor Authentication (MFA)</p>
-                    <p className="text-[10px] text-zinc-500 mt-0.5">Enforce TOTP validation at login.</p>
-                  </div>
-                  <div className="relative inline-flex items-center h-5 rounded-full w-9 bg-zinc-800 border border-zinc-700 cursor-pointer">
-                    <span className="translate-x-1 inline-block w-3.5 h-3.5 rounded-full bg-zinc-500" />
-                  </div>
-                </div>
-              </div>
-            )}
-
-            <div className="border-t border-zinc-900/60 pt-4 flex items-center justify-end">
-              <button 
-                type="submit" 
-                disabled={saving}
-                className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-lg text-xs font-bold hover:opacity-90 disabled:opacity-50 transition-opacity"
-              >
-                {saving ? (
-                  <>
-                    <Loader2 className="animate-spin h-3.5 w-3.5" />
-                    <span>Saving...</span>
-                  </>
-                ) : (
-                  <>
-                    <Save className="h-3.5 w-3.5" />
-                    <span>Save Changes</span>
-                  </>
-                )}
-              </button>
-            </div>
-
-          </form>
-        </div>
-      </div>
-
-    </div>
+    </>
   );
 }

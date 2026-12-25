@@ -8,7 +8,7 @@ const mono = JetBrains_Mono({ subsets: ["latin"], variable: "--font-mono" });
 
 export const metadata: Metadata = {
   title: "VentureLens AI",
-  description: "Enterprise OS for VC Firms",
+  description: "Evidence-gated diligence for venture funds",
 };
 
 export default function RootLayout({
