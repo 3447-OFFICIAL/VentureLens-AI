@@ -129,7 +129,8 @@ def _result(score: float, payload: Dict[str, Any]) -> Dict[str, Any]:
         "score": score,
         "filename": payload.get("filename", "Unknown Document"),
         "text": payload.get("text", ""),
-        "chunk_id": payload.get("chunk_id", ""),
+        # Points stored before chunk_id existed still carry the two parts it is made of.
+        "chunk_id": payload.get("chunk_id") or f"{payload.get('doc_id')}:{payload.get('chunk_index', 0)}",
         "chunk_index": payload.get("chunk_index", 0),
         "page": payload.get("page"),
         "company_id": payload.get("company_id"),
