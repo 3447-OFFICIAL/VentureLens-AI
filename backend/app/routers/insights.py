@@ -68,15 +68,17 @@ async def company_rows(db, known_at: datetime | None) -> list[dict]:
         analyses = analyses.where(Analysis.created_at <= known_at)
     latest = {a.company_id: a for a in (await db.execute(analyses.order_by(Analysis.created_at))).all()}
     # Deals keep no history, so the stage is always today's.
-    stages: dict[uuid.UUID, str] = dict((await db.execute(
-        select(Deal.company_id, Deal.stage).order_by(Deal.created_at))).all())
+    stages: dict[uuid.UUID, list[str]] = {}
+    for company_id, stage in (await db.execute(select(Deal.company_id, Deal.stage).order_by(Deal.created_at))).all():
+        stages.setdefault(company_id, []).append(stage)
     rows = []
     for company in (await db.execute(select(Company).order_by(Company.name))).scalars():
         figures = values.get(company.id, {})
         analysis = latest.get(company.id)
         rows.append({
             "company_id": str(company.id), "name": company.name, "sector": company.sector or "Unclassified",
-            "deal_stage": stages.get(company.id), "arr": figures.get("arr"),
+            "deal_stage": stages.get(company.id, [None])[-1], "deal_stages": stages.get(company.id, []),
+            "arr": figures.get("arr"),
             "monthly_burn": figures.get("monthly_burn"), "cash": figures.get("cash"),
             "runway_months": runway_months(figures),
             "score": analysis.score if analysis else None, "coverage": analysis.coverage if analysis else None,

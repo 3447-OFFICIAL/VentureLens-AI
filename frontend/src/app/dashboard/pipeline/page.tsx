@@ -20,6 +20,7 @@ export default function Pipeline() {
     <>
       <PageHeader title="Pipeline" subtitle="Move a deal by changing its stage. Closing needs committee approval." />
       <ErrorNote message={move.error} />
+      {deals.length === 500 && <p role="status" className="text-sm text-warn">Showing the newest 500 deals. Older ones are not listed.</p>}
       <div className="grid grid-cols-[repeat(auto-fill,minmax(13rem,1fr))] items-start gap-3">
         {STAGES.map((stage) => {
           const inStage = deals.filter((d) => d.stage === stage);
