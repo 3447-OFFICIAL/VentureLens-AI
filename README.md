@@ -65,6 +65,9 @@ same name: rename or delete one, then start again.
 Migration 0005 does the same for a data room that holds two copies of one file: remove one.
 The SQLite development database is not migrated, so delete it after pulling model changes.
 
+Every quote in a memo has **Show in source**, which opens the text around it with the quote
+highlighted.
+
 ## Optional features
 
 Each is off until its settings are in `.env` (see `.env.example`).

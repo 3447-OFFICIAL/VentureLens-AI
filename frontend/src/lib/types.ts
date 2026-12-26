@@ -5,7 +5,7 @@ export type Member = { id: string; full_name: string; email: string; role: strin
 export type Doc = { id: string; filename: string; source_type: string; status: string; error: string | null; size: number; sha256: string; created_at: string };
 export type Job = { id: string; status: "queued" | "running" | "done" | "failed"; error: string | null; analysis_id: string | null };
 export type AnalysisSummary = { id: string; company_id: string; company_name: string; score: number | null; coverage: number; model: string | null; prompt_version: string; created_at: string };
-export type Claim = { unsupported_figures?: string[]; claim: string; quote: string; filename: string; page: number | null; source_type: string; document_id: string };
+export type Claim = { unsupported_figures?: string[]; claim: string; quote: string; filename: string; page: number | null; source_type: string; document_id: string; chunk_id: string };
 export type Analysis = AnalysisSummary & {
   memo: string;
   result: {

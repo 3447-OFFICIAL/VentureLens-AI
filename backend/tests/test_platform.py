@@ -21,7 +21,7 @@ from app.core.security import limiter
 from app.engine import crm, embeddings, jobs
 from app.models import Integration
 
-from .conftest import new_client
+from .conftest import new_client, sign_up
 
 API = "/api/v1"
 ISSUER = "https://idp.example.com"
@@ -421,3 +421,30 @@ async def test_open_tasks_come_before_finished_ones(client):
     for title, status in (("Old", "done"), ("New", "todo")):
         assert (await client.post(f"{API}/tasks", json={"title": title, "status": status})).status_code == 201
     assert [t["title"] for t in (await client.get(f"{API}/tasks")).json()] == ["New", "Old"]
+
+
+async def test_a_quote_can_be_read_in_its_source(client):
+    company_id = await company(client)
+    words = " ".join(f"item{n}" for n in range(400))  # long enough for several passages
+    text = words.replace("item120 item121", "Net revenue retention\nwas 117 percent")
+    sent = await client.post(f"{API}/companies/{company_id}/documents",
+                             files={"file": ("long.txt", text.encode(), "text/plain")})
+    document_id = sent.json()["id"]
+    await jobs.run_pending()
+    hit = (await client.post(f"{API}/search", json={"query": "retention", "company_id": company_id})
+           ).json()["results"][0]
+    url = f"{API}/chunks/{hit['chunk_id']}"
+    quote = {"quote": "net revenue  retention was 117 PERCENT"}
+
+    shown = (await client.get(url, params=quote)).json()
+    assert shown["quote"] == "Net revenue retention\nwas 117 percent"
+    passage = shown["before"] + shown["quote"] + shown["after"]
+    assert passage in text and len(passage) > len(hit["text"])  # neighbours joined, nothing repeated
+    assert (await client.get(url, params={"quote": "never written"})).json()["quote"] == ""
+
+    async with new_client() as other:
+        await sign_up(other, "x@other.example.com", "Other Capital")
+        assert (await other.get(url, params=quote)).status_code == 404
+
+    await client.delete(f"{API}/documents/{document_id}")
+    assert (await client.get(url, params=quote)).status_code == 404
