@@ -61,6 +61,8 @@ def _changes(obj, action: str) -> dict:
     changed = {}
     if action == "delete" and isinstance(obj, Membership):
         return {"user_id": str(obj.user_id), "role": obj.role}
+    if action == "update" and isinstance(obj, Membership):
+        changed["user_id"] = str(obj.user_id)  # whose role it was
     for attribute in inspect(obj).mapper.column_attrs:
         key = attribute.key
         if key in UNAUDITED_FIELDS or key in ("id", "tenant_id", "created_at"):

@@ -253,3 +253,45 @@ test("tabs survive a reload, fields explain themselves, and a wrong address has 
   await page.goto("/no-such-page");
   await expect(page.getByRole("heading", { name: "This page does not exist" })).toBeVisible();
 });
+
+test("one refused file does not stop the other uploads, and pages cannot be framed", async ({ page }) => {
+  const response = await page.goto("/signup");
+  expect(response?.headers()["content-security-policy"]).toContain("frame-ancestors 'none'");
+  expect(response?.headers()["x-frame-options"]).toBe("DENY");
+
+  await page.getByLabel("Your name").fill("Bo Partner");
+  await page.getByLabel("Firm name").fill("Bo Capital");
+  await page.getByLabel("Work email").fill(`bo-${Date.now()}@example.com`);
+  await page.getByLabel("Password (10 characters or more)").fill("correct horse battery");
+  await page.getByRole("button", { name: "Create account" }).click();
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Companies" }).click();
+  await page.getByLabel("Name", { exact: true }).fill("Acme");
+  await page.getByRole("button", { name: "Add company" }).click();
+  await page.getByRole("link", { name: /Acme/ }).click();
+  await page.getByRole("tab", { name: "Data room" }).click();
+
+  const text = (name: string, mimeType: string) => ({ name, mimeType, buffer: Buffer.from(`Words in ${name}`) });
+  await page.getByLabel("Upload PDF, Word, Excel, CSV or text").setInputFiles([text("fake.pdf", "application/pdf"), text("notes.txt", "text/plain")]);
+  await expect(page.locator("main [role=alert]")).toContainText("fake.pdf: That file is not a PDF");
+  await expect(page.getByRole("link", { name: "notes.txt" })).toBeVisible();
+});
+
+test("the owner changes a teammate's role", async ({ page }) => {
+  await page.goto("/signup");
+  await page.getByLabel("Your name").fill("Cy Owner");
+  await page.getByLabel("Firm name").fill("Cy Capital");
+  await page.getByLabel("Work email").fill(`cy-${Date.now()}@example.com`);
+  await page.getByLabel("Password (10 characters or more)").fill("correct horse battery");
+  await page.getByRole("button", { name: "Create account" }).click();
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Settings" }).click();
+  await page.getByLabel("Name", { exact: true }).fill("Dee Analyst");
+  await page.getByLabel("Email", { exact: true }).fill(`dee-${Date.now()}@example.com`);
+  await page.getByRole("button", { name: "Add member" }).click();
+
+  const role = page.getByLabel("Role of Dee Analyst");
+  await expect(role).toHaveValue("member");
+  await role.selectOption("viewer");
+  await expect(role).toBeEnabled();
+  await page.reload();
+  await expect(role).toHaveValue("viewer");
+});

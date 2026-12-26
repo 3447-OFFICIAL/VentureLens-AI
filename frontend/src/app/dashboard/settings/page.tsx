@@ -187,9 +187,20 @@ export default function Settings() {
             <ul className="divide-y divide-border text-sm">
               {members.data.map((m) => (
                 <li key={m.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-                  <span>{m.full_name} <span className="text-xs text-muted-foreground">{m.email} · {m.role}</span></span>
+                  <span>{m.full_name} <span className="text-xs text-muted-foreground">
+                    {m.email}{!(isAdmin && rank(m.role) < rank(role) && m.id !== id) && ` · ${m.role}`}</span></span>
                   {isAdmin && rank(m.role) < rank(role) && m.id !== id && (
                     <span className="flex flex-wrap justify-end gap-2">
+                      <Select aria-label={`Role of ${m.full_name}`} value={m.role} disabled={action.busy} className="!w-32"
+                        onChange={async (e) => {
+                          const next = e.target.value;
+                          if (next === "admin" && role !== "owner"
+                            && !window.confirm(`Make ${m.full_name} an admin? Only the owner can undo this.`)) return;
+                          await action.run(() => api(`/firm/members/${m.id}`, "PATCH", { role: next }));
+                          members.reload();
+                        }}>
+                        <option value="viewer">Viewer</option><option value="member">Member</option><option value="admin">Admin</option>
+                      </Select>
                       <Button variant="ghost" onClick={() => action.run(async () => {
                         const r = await api<{ path: string }>(`/firm/members/${m.id}/reset-link`, "POST");
                         share(`Password link for ${m.email}`, r.path);

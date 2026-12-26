@@ -26,13 +26,13 @@ REPORT_LINK_DAYS = 30
 
 class MetricIn(BaseModel):
     name: MetricName
-    value: float = Field(ge=0)
+    value: float = Field(ge=0, allow_inf_nan=False)
     as_of: date
 
 
 class CashFlowIn(BaseModel):
     kind: Literal["investment", "distribution", "valuation"]
-    amount: float = Field(ge=0)
+    amount: float = Field(ge=0, allow_inf_nan=False)
     on_date: date
     reference: str | None = Field(default=None, max_length=80)
 
@@ -62,6 +62,12 @@ def runway_months(values: dict) -> float | None:
     return round(cash / burn, 1) if burn and cash is not None else None
 
 
+def check_as_of(as_of: date) -> None:
+    """A future figure would stay "latest" and hide every real one. A day's grace covers time zones."""
+    if as_of > date.today() + timedelta(days=1):
+        raise HTTPException(422, "The date is in the future")
+
+
 @router.get("/companies/{company_id}/metrics")
 async def company_metrics(company_id: uuid.UUID, context: Auth, db: DB, known_at: datetime | None = None):
     await find(db, Company, company_id)
@@ -78,6 +84,7 @@ async def company_metrics(company_id: uuid.UUID, context: Auth, db: DB, known_at
 @router.post("/companies/{company_id}/metrics", status_code=201)
 async def record_metric(company_id: uuid.UUID, body: MetricIn, context: Writer, db: DB):
     await find(db, Company, company_id)
+    check_as_of(body.as_of)
     db.add(Metric(company_id=company_id, **body.model_dump()))
     await db.commit()
     return body
@@ -143,8 +150,7 @@ async def describe_report(body: LinkIn, request: Request, db: DB):
 @router.post("/report", status_code=204)
 async def submit_report(body: ReportIn, request: Request, db: DB):
     _, company, _ = await _open_link(request, db, body.token)
-    if body.as_of > date.today() + timedelta(days=1):
-        raise HTTPException(422, "The date is in the future")
+    check_as_of(body.as_of)
     if any(not 0 <= value < 1e15 for value in body.values.values()):
         raise HTTPException(422, "Values must be positive numbers")
     db.add_all(Metric(company_id=company.id, name=name, value=value, as_of=body.as_of, source="company")

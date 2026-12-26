@@ -5,6 +5,8 @@ documents is capped by stage, and the sceptic pass may only lower a score. The s
 review queue. It is not a prediction of returns.
 """
 
+import re
+
 # key -> (title, weight, factual)
 CATEGORIES = {
     "team": ("Team", 2.0, False),
@@ -56,14 +58,19 @@ def score(categories: dict, stage: str, sceptic: dict | None = None) -> dict:
     return {"score": overall, "coverage": round(coverage, 2), "categories": scored}
 
 
+def _words(text: str) -> str:
+    """Lower-case words with a space at both ends, so "ai" is not found inside "retail"."""
+    return f" {' '.join(re.findall(r'[^\W_]+', text.lower()))} "
+
+
 def thesis_fit(thesis: dict, sector: str | None, stage: str, amount: float | None) -> list[dict]:
     """Compare a deal with the firm's stated thesis. Unset thesis fields are skipped."""
     checks = []
-    sectors = [s.lower() for s in thesis.get("sectors") or []]
+    sectors = [words for s in thesis.get("sectors") or [] if (words := _words(s)).strip()]
     if sectors:
-        name = (sector or "").lower()
+        name = _words(sector or "")
         checks.append({"label": "Sector", "value": sector or "unknown",
-                       "fits": bool(name) and any(s in name or name in s for s in sectors)})
+                       "fits": bool(name.strip()) and any(s in name or name in s for s in sectors)})
     stages = [s.lower() for s in thesis.get("stages") or []]
     if stages:
         checks.append({"label": "Stage", "value": stage, "fits": stage.lower() in stages})

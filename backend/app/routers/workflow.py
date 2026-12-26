@@ -33,12 +33,12 @@ class Out(BaseModel):
 class DealIn(BaseModel):
     company_id: uuid.UUID
     stage: Stage = "Lead"
-    amount: float = Field(default=0, ge=0)
+    amount: float = Field(default=0, ge=0, allow_inf_nan=False)
 
 
 class DealPatch(BaseModel):
     stage: Stage | None = None
-    amount: float | None = Field(default=None, ge=0)
+    amount: float | None = Field(default=None, ge=0, allow_inf_nan=False)
     version: int
 
 
@@ -118,6 +118,8 @@ STANDARD_CHECKLIST = (
 
 
 class ItemIn(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
     category: str = Field(min_length=1, max_length=40)
     title: str = Field(min_length=1, max_length=300)
     severity: Severity = "Medium"
@@ -230,6 +232,8 @@ async def cast_vote(company_id: uuid.UUID, body: VoteIn, context: Writer, db: DB
 
 
 class TaskIn(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
     title: str = Field(min_length=1, max_length=300)
     company_id: uuid.UUID | None = None
     priority: Priority = "Medium"
@@ -239,6 +243,8 @@ class TaskIn(BaseModel):
 
 
 class TaskPatch(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
     title: str | None = Field(default=None, min_length=1, max_length=300)
     priority: Priority | None = None
     status: TaskStatus | None = None
@@ -248,6 +254,9 @@ class TaskPatch(BaseModel):
 
 
 class TaskOut(Out, TaskIn):
+    # Stored rows are shown as they are, including any saved before trimming.
+    model_config = ConfigDict(from_attributes=True, str_strip_whitespace=False)
+
     version: int
 
 

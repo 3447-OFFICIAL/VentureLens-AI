@@ -6,10 +6,11 @@ import secrets
 import uuid
 from email import policy
 from email.utils import getaddresses
+from html.parser import HTMLParser
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
 from ..core import vault
@@ -27,6 +28,8 @@ MAX_TOKENS = 20
 
 
 class TokenIn(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
     name: str = Field(min_length=1, max_length=80)
 
 
@@ -169,12 +172,58 @@ async def _match_company(db, message, company_id: uuid.UUID | None) -> Company:
     raise HTTPException(422, "No single company matches. Put [Company name] in the subject.")
 
 
+class _HTMLText(HTMLParser):
+    """The readable words of an HTML email."""
+
+    HIDDEN = ("script", "style", "title")
+    BLOCKS = ("br", "div", "h1", "h2", "h3", "h4", "li", "p", "table", "tr")
+
+    def __init__(self):
+        super().__init__()
+        self.pieces: list[str] = []
+        self.hidden = 0
+
+    def handle_starttag(self, tag, attrs):
+        self.hidden += tag in self.HIDDEN
+        if tag in self.BLOCKS:
+            self.pieces.append("\n")
+        elif tag in ("td", "th"):
+            self.pieces.append(" ")
+
+    def handle_endtag(self, tag):
+        if tag in self.HIDDEN and self.hidden:
+            self.hidden -= 1
+        elif tag in self.BLOCKS:
+            self.pieces.append("\n")
+
+    def handle_data(self, data):
+        if not self.hidden:
+            self.pieces.append(data)
+
+
+def _body_text(message) -> str:
+    """The plain text part, or the words of the HTML one when that is all there is."""
+    body = message.get_body(preferencelist=("plain", "html"))
+    if body is None:
+        return ""
+    try:
+        content = body.get_content()
+    except (LookupError, ValueError):  # a charset Python does not know
+        content = (body.get_payload(decode=True) or b"").decode("utf-8", "replace")
+    if body.get_content_subtype() == "html":
+        parser = _HTMLText()
+        parser.feed(content)
+        parser.close()
+        lines = (" ".join(line.split()) for line in "".join(parser.pieces).splitlines())
+        content = "\n".join(line for line in lines if line)
+    return content.strip()
+
+
 def _parts(message) -> list[tuple[str, bytes]]:
     subject = str(message.get("subject", "")) or "no subject"
     stem = re.sub(r"[^\w\- ]+", "", re.sub(r"\[[^\]]*\]", "", subject)).strip()[:80] or "message"
     found = []
-    body = message.get_body(preferencelist=("plain",))
-    text = body.get_content().strip() if body else ""
+    text = _body_text(message)
     if text:
         header = "".join(f"{h.title()}: {message.get(h)}\n" for h in ("from", "date", "subject") if message.get(h))
         found.append((f"Email - {stem}.txt", f"{header}\n{text}".encode()))
