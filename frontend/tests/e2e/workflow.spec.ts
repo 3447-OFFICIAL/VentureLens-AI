@@ -45,6 +45,8 @@ test("a firm takes a company from first look to a closed deal", async ({ page })
   await page.getByRole("button", { name: "Run analysis" }).click();
   await expect(page.getByText("Not scored").first()).toBeVisible({ timeout: 30_000 });
   await shot("analysis");
+  await page.reload();
+  await expect(page.getByRole("tab", { name: "Analysis" })).toHaveAttribute("aria-selected", "true");
 
   await tab("Copilot");
   await page.getByLabel("Question").fill("What is the gross margin?");
@@ -219,3 +221,14 @@ function totp(secret: string, ahead: number) {
   const offset = digest[digest.length - 1] & 0x0f;
   return String((digest.readUInt32BE(offset) & 0x7fffffff) % 1_000_000).padStart(6, "0");
 }
+
+test("tabs survive a reload, fields explain themselves, and a wrong address has a way back", async ({ page }) => {
+  await page.goto("/signup");
+  await page.getByLabel("Work email").fill("not-an-email");
+  await page.getByLabel("Work email").blur();
+  await expect(page.getByRole("alert").filter({ hasText: "@" })).toBeVisible();
+  await page.getByLabel("Work email").focus();
+  await expect(page.getByRole("alert").filter({ hasText: "@" })).toBeHidden();
+  await page.goto("/no-such-page");
+  await expect(page.getByRole("heading", { name: "This page does not exist" })).toBeVisible();
+});

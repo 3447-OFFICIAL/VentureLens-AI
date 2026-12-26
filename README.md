@@ -59,6 +59,7 @@ cd backend && python -m eval.run
 
 Migrations run when the API starts. Migration 0004 stops if a firm already has two companies with the
 same name: rename or delete one, then start again.
+Migration 0005 does the same for a data room that holds two copies of one file: remove one.
 The SQLite development database is not migrated, so delete it after pulling model changes.
 
 ## Optional features
