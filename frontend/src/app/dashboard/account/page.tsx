@@ -51,11 +51,16 @@ function TwoFactor({ enabled }: { enabled: boolean }) {
 }
 
 export default function Account() {
-  const { email, mfa_enabled } = useMe();
+  const { email, mfa_enabled, mfa_setup_required } = useMe();
   const [changed, setChanged] = useState(false);
   return (
     <>
       <PageHeader title="Account" subtitle={email} />
+      {mfa_setup_required && (
+        <p className="rounded-md border border-amber-900 px-3 py-2 text-sm text-amber-300">
+          Your firm requires two-factor sign-in. Turn it on below, then <a href="/dashboard" className="underline">continue</a>.
+        </p>
+      )}
       <div className="grid gap-6 lg:grid-cols-2">
         <Card title="Password">
           <Form submit="Change password" onSubmit={async (v) => { setChanged(false); await api("/auth/password", "POST", v); setChanged(true); }}>

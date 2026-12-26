@@ -62,8 +62,8 @@ platform teams. One partner referring another is the channel that matters.
 |---|---|---|
 | Weeks 1 to 2 | Add the API key, build an evaluation set of 30 hand-checked documents | 90% of claims judged supported |
 | Weeks 3 to 6 | Host with TLS and backups; 3 design partners | Weekly use by 2 of them |
-| Weeks 7 to 12 | SSO, enforced 2FA, penetration test | First paid pilot |
-| Months 4 to 6 | CRM and email import, SOC 2 preparation | 10 paying funds |
+| Weeks 7 to 12 | Penetration test | First paid pilot |
+| Months 4 to 6 | SOC 2 preparation | 10 paying funds |
 
 ## Survival
 
@@ -77,12 +77,12 @@ platform teams. One partner referring another is the channel that matters.
 
 ## Next build, in order
 
-Done since the first release: evaluation harness, invitations, password reset, two-factor sign-in,
-OCR, Word and Excel files, a figure check, CSV import and export.
-
+Done since the first release: evaluation harness, invitations, password reset, two-factor sign-in (and
+a firm-wide requirement), single sign-on, OCR, Word and Excel files, a figure check, CSV, CRM and email
+import, reporting links, shared rate limits, file storage in S3, and search by meaning.
 
 1. Run the evaluation with a real key, grow it to 30 hand-checked documents and track the results.
-2. Single sign-on, and a firm setting that requires two-factor sign-in.
-3. Object storage and shared rate limits, so the API can run as several copies.
-4. Semantic search, if the evaluation shows keyword search missing evidence.
-5. CRM and email sync, and portfolio company reporting links.
+   Compare runs with and without search by meaning.
+2. Try sign-on, CRM import and email intake against the real services with design partners.
+3. Penetration test.
+4. What design partners ask for.

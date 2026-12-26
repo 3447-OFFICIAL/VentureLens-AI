@@ -30,9 +30,31 @@ class Settings(BaseSettings):
     SMTP_PASSWORD: str | None = None
     MAIL_FROM: str = "VentureLens <no-reply@example.com>"
 
+    OIDC_ISSUER: str | None = None  # single sign-on; needs all three
+    OIDC_CLIENT_ID: str | None = None
+    OIDC_CLIENT_SECRET: str | None = None
+    OIDC_NAME: str = "single sign-on"  # shown on the button
+    # Microsoft Entra sends no email_verified claim. Set true only for a provider limited to
+    # your own organisation, where nobody can register an address they do not own.
+    OIDC_TRUST_EMAIL: bool = False
+
+    S3_BUCKET: str | None = None  # unset: files stay in STORAGE_DIR
+    S3_ENDPOINT_URL: str | None = None  # for non-AWS storage
+    S3_REGION: str | None = None
+
+    VOYAGE_API_KEY: str | None = None  # unset: keyword search only
+    EMBEDDING_MODEL: str = "voyage-4"
+
     ANTHROPIC_API_KEY: str | None = None
     LLM_MODEL: str = "claude-opus-5-6"
     LLM_EFFORT: str = "medium"
+
+    @property
+    def sso_enabled(self) -> bool:
+        # Accounts are matched by email. With open sign-up, a stranger could register someone's
+        # address first and receive them into the stranger's firm, so the two never run together.
+        configured = self.OIDC_ISSUER and self.OIDC_CLIENT_ID and self.OIDC_CLIENT_SECRET
+        return bool(configured) and not self.ALLOW_SIGNUP
 
     @property
     def is_production(self) -> bool:

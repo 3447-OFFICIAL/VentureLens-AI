@@ -13,7 +13,7 @@ from app.core.database import SessionLocal, engine
 from app.core.observability import RequestContext, configure_logging, render_metrics
 from app.engine.jobs import worker
 from app.models import Base
-from app.routers import auth, companies, firm, portfolio, workflow
+from app.routers import auth, companies, firm, integrations, portfolio, sso, workflow
 
 VERSION = "1.0.0"
 configure_logging()
@@ -26,6 +26,8 @@ async def lifespan(app: FastAPI):
     if engine.dialect.name == "sqlite":
         async with engine.begin() as connection:
             await connection.run_sync(Base.metadata.create_all)
+    if settings.OIDC_ISSUER and not settings.sso_enabled:
+        logger.warning("Single sign-on is off: set the OIDC client id and secret, and ALLOW_SIGNUP=false")
     if settings.SEED_DEMO:
         from app.seed import seed_demo
 
@@ -46,7 +48,7 @@ app = FastAPI(
 )
 app.add_middleware(RequestContext)
 
-for module in (auth, firm, companies, workflow, portfolio):
+for module in (auth, sso, firm, companies, workflow, portfolio, integrations):
     app.include_router(module.router, prefix="/api/v1")
 
 

@@ -9,8 +9,11 @@ from datetime import timedelta
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..core import storage
+from ..core.config import settings
 from ..core.database import SessionLocal, bind_tenant, engine
 from ..models import Analysis, Chunk, Company, Document, Job, now
+from . import embeddings
 from .graph import PROMPT_VERSION, PROMPTS, build_graph
 from .llm import get_llm
 from .retrieval import chunk_text, extract_pages, search
@@ -38,7 +41,11 @@ async def index_document(db: AsyncSession, job: Job) -> dict:
     )).scalar_one_or_none()
     if document is None:
         return {}
-    pages = await asyncio.to_thread(extract_pages, document.path)
+    def read():
+        with storage.local_copy(document.path) as path:
+            return extract_pages(path)
+
+    pages = await asyncio.to_thread(read)
     pieces = [(page, piece) for page, content in pages for piece in chunk_text(content)]
     if not pieces:
         document.status, document.error = "failed", "No readable text found in this file."
@@ -46,8 +53,17 @@ async def index_document(db: AsyncSession, job: Job) -> dict:
         # A retry must not index the same text twice.
         existing = (await db.execute(select(Chunk.id).where(Chunk.document_id == document.id).limit(1))).first()
         if not existing:
-            db.add_all(Chunk(company_id=document.company_id, document_id=document.id, position=i,
-                             page=page, text=piece) for i, (page, piece) in enumerate(pieces))
+            chunks = [Chunk(company_id=document.company_id, document_id=document.id, position=i,
+                            page=page, text=piece) for i, (page, piece) in enumerate(pieces)]
+            if embeddings.enabled():
+                try:
+                    vectors = await embeddings.embed([piece for _, piece in pieces], "document")
+                    for chunk, vector in zip(chunks, vectors, strict=True):
+                        chunk.embedding, chunk.embedding_model = vector, settings.EMBEDDING_MODEL
+                except Exception:
+                    # The file is still searchable by keyword; app.backfill adds vectors later.
+                    logger.exception("Embedding failed for document %s", document.id)
+            db.add_all(chunks)
         document.status, document.error = "indexed", None
     await db.commit()
     return {"chunks": len(pieces)}
@@ -119,10 +135,31 @@ async def _mark_document_failed(job: Job) -> None:
             await db.commit()
 
 
+async def _heartbeat(job_id: uuid.UUID) -> None:
+    """Keep a long job marked as alive, so another API copy does not take it over and run it twice."""
+    while True:
+        await asyncio.sleep(STALE_AFTER.total_seconds() / 4)
+        try:
+            async with SessionLocal() as db:
+                await db.execute(update(Job).where(Job.id == job_id, Job.status == "running").values(locked_at=now()))
+                await db.commit()
+        except Exception:
+            logger.exception("Heartbeat for job %s failed", job_id)
+
+
 async def run_next() -> bool:
     job = await _claim()
     if job is None:
         return False
+    heartbeat = asyncio.create_task(_heartbeat(job.id))
+    try:
+        await _run(job)
+    finally:
+        heartbeat.cancel()
+    return True
+
+
+async def _run(job: Job) -> None:
     try:
         async with SessionLocal() as db:
             await bind_tenant(db, job.tenant_id, job.user_id)
@@ -138,7 +175,6 @@ async def run_next() -> bool:
             await _finish(job.id, status="failed", error="This failed several times. Check the server logs.")
             if job.kind == INDEX:
                 await _mark_document_failed(job)
-    return True
 
 
 async def run_pending() -> None:

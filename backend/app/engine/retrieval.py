@@ -20,7 +20,9 @@ from pypdf import PdfReader
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..core.config import settings
 from ..models import Chunk, Document
+from . import embeddings
 
 logger = logging.getLogger("venturelens.retrieval")
 
@@ -160,11 +162,36 @@ async def search(db: AsyncSession, company_id: uuid.UUID | None, query: str, lim
         statement = statement.where(Chunk.company_id == company_id)
     rows = (await db.execute(statement)).all()
     scores = bm25(query, [chunk.text for chunk, _, _ in rows])
-    results = [
-        {"chunk_id": str(chunk.id), "document_id": str(chunk.document_id), "company_id": str(chunk.company_id),
-         "filename": filename, "source_type": source_type, "page": chunk.page, "text": chunk.text,
-         "score": round(value, 3)}
-        for (chunk, filename, source_type), value in zip(rows, scores, strict=True) if value > 0
-    ]
-    results.sort(key=lambda r: r["score"], reverse=True)
-    return results[:limit]
+    by_words = sorted((i for i, value in enumerate(scores) if value > 0), key=lambda i: -scores[i])
+    ranked = {i: scores[i] for i in by_words}
+    similar = await _by_meaning(query, [chunk for chunk, _, _ in rows])
+    if similar:
+        # Reciprocal rank fusion: a passage ranked well by either method comes through.
+        ranked = {}
+        for order in (by_words, similar):
+            for rank, i in enumerate(order):
+                ranked[i] = ranked.get(i, 0.0) + 1 / (60 + rank)
+    results = []
+    for i, value in sorted(ranked.items(), key=lambda item: -item[1])[:limit]:
+        chunk, filename, source_type = rows[i]
+        results.append({
+            "chunk_id": str(chunk.id), "document_id": str(chunk.document_id), "company_id": str(chunk.company_id),
+            "filename": filename, "source_type": source_type, "page": chunk.page, "text": chunk.text,
+            "score": round(value, 4)})
+    return results
+
+
+async def _by_meaning(query: str, chunks: list, top: int = 20) -> list[int]:
+    """Indexes of the closest passages, or nothing when embeddings are unavailable."""
+    if not embeddings.enabled():
+        return []
+    usable = [(i, c) for i, c in enumerate(chunks) if c.embedding and c.embedding_model == settings.EMBEDDING_MODEL]
+    if not usable:
+        return []
+    try:
+        vector = (await embeddings.embed([query], "query"))[0]
+    except Exception:
+        logger.exception("Query embedding failed; using keyword search")
+        return []
+    closeness = {i: embeddings.cosine(vector, c.embedding) for i, c in usable}
+    return sorted(closeness, key=lambda i: -closeness[i])[:top]

@@ -7,8 +7,9 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .core.database import bind_tenant, get_db
+from .core.links import digest
 from .core.security import read_token
-from .models import ROLES, Company, Membership, Tenant, User
+from .models import ROLES, ApiToken, Company, Membership, Tenant, User, now
 
 COOKIE = "vl_session"
 CSRF_HEADER = "x-requested-with"
@@ -23,6 +24,43 @@ class Context:
     user: User
     tenant: Tenant
     role: str
+    via: str = "password"  # password, sso or token
+
+    @property
+    def needs_mfa_setup(self) -> bool:
+        """The firm requires two-factor sign-in and this password session has none."""
+        required = (self.tenant.settings or {}).get("require_mfa")
+        return bool(required) and self.via == "password" and not self.user.totp_enabled
+
+
+# What someone may still reach before setting up a required second factor.
+BEFORE_MFA = ("/auth/me", "/auth/mfa/setup", "/auth/mfa/enable")
+
+
+async def _find_context(db: AsyncSession, user_id, tenant_id):
+    return (await db.execute(
+        select(User, Tenant, Membership.role)
+        .join(Membership, Membership.user_id == User.id)
+        .join(Tenant, Tenant.id == Membership.tenant_id)
+        .where(User.id == user_id, Membership.tenant_id == tenant_id)
+    )).first()
+
+
+async def _api_token_context(request: Request, db: AsyncSession, value: str) -> Context:
+    token = (await db.execute(select(ApiToken).where(
+        ApiToken.token_hash == digest(value), ApiToken.revoked_at.is_(None)))).scalar_one_or_none()
+    # Its creator must still belong to the firm.
+    row = token and await _find_context(db, token.user_id, token.tenant_id)
+    if not row:
+        raise HTTPException(401, "That API token is not valid")
+    # A token can never manage the account or act as an admin.
+    if "/auth/" in request.url.path and not request.url.path.endswith("/auth/me"):
+        raise HTTPException(403, "API tokens cannot manage accounts")
+    await bind_tenant(db, token.tenant_id, token.user_id)
+    token.last_used_at = now()
+    await db.commit()
+    user, tenant, role = row
+    return Context(user, tenant, min(role, "member", key=ROLES.index), via="token")
 
 
 async def current_context(request: Request, db: DB) -> Context:
@@ -33,21 +71,21 @@ async def current_context(request: Request, db: DB) -> Context:
         # A custom header cannot be sent cross-site without a CORS preflight, which we never allow.
         if token and request.method not in ("GET", "HEAD", "OPTIONS") and CSRF_HEADER not in request.headers:
             raise HTTPException(403, "Missing X-Requested-With header")
+    if token and token.startswith("vl_"):
+        return await _api_token_context(request, db, token)
     ids = read_token(token) if token else None
     if not ids:
         raise HTTPException(401, "Sign in to continue")
-    user_id, tenant_id, version = ids
+    user_id, tenant_id, version, sso = ids
     # Membership is re-read on every request, so removing someone takes effect at once.
-    row = (await db.execute(
-        select(User, Tenant, Membership.role)
-        .join(Membership, Membership.user_id == User.id)
-        .join(Tenant, Tenant.id == Membership.tenant_id)
-        .where(User.id == user_id, Membership.tenant_id == tenant_id)
-    )).first()
+    row = await _find_context(db, user_id, tenant_id)
     if not row or row[0].session_version != version:
         raise HTTPException(401, "Sign in to continue")
     await bind_tenant(db, tenant_id, user_id)
-    return Context(*row)
+    context = Context(*row, via="sso" if sso else "password")
+    if context.needs_mfa_setup and not request.url.path.endswith(BEFORE_MFA):
+        raise HTTPException(403, "Your firm requires two-factor sign-in. Set it up under Account.")
+    return context
 
 
 Auth = Annotated[Context, Depends(current_context)]

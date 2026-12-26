@@ -58,7 +58,11 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
               AI analysis is off because the server has no ANTHROPIC_API_KEY. Search and every other feature still work.
             </p>
           )}
-          {children}
+          {me.mfa_setup_required && pathname !== "/dashboard/account" ? (
+            <p role="alert" className="rounded-md border border-amber-900 px-3 py-2 text-sm text-amber-300">
+              Your firm requires two-factor sign-in. <Link href="/dashboard/account" className="underline">Set it up to continue</Link>.
+            </p>
+          ) : children}
         </main>
       </div>
     </MeContext.Provider>

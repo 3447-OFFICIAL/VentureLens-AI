@@ -14,7 +14,6 @@ import pytest
 from sqlalchemy import text
 
 from app.core.database import engine
-from app.core.security import limiter
 from app.models import Base
 from main import app
 
@@ -37,7 +36,6 @@ async def clean_database(schema):
         else:
             await connection.run_sync(Base.metadata.drop_all)
             await connection.run_sync(Base.metadata.create_all)
-    limiter.reset()
 
 
 def new_client() -> httpx.AsyncClient:

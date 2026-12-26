@@ -10,7 +10,7 @@ from ..core.config import settings
 from ..core.database import GENESIS, entry_hash
 from ..core.links import NO_PASSWORD, new_link
 from ..deps import DB, Admin, Auth, Limit, Offset
-from ..models import ROLES, AccessToken, AuditLog, Membership, User, now
+from ..models import ROLES, AccessToken, ApiToken, AuditLog, Membership, User, now
 
 router = APIRouter(prefix="/firm", tags=["firm"])
 
@@ -21,6 +21,10 @@ class Thesis(BaseModel):
     min_check: float | None = Field(default=None, ge=0)
     max_check: float | None = Field(default=None, ge=0)
     quorum: int = Field(default=3, ge=1, le=25)
+
+
+class Security(BaseModel):
+    require_mfa: bool = False
 
 
 class NewMember(BaseModel):
@@ -36,7 +40,23 @@ async def get_thesis(context: Auth):
 
 @router.put("/thesis", response_model=Thesis)
 async def put_thesis(body: Thesis, context: Admin, db: DB):
-    context.tenant.settings = body.model_dump()
+    context.tenant.settings = (context.tenant.settings or {}) | body.model_dump()
+    await db.commit()
+    return body
+
+
+@router.get("/security", response_model=Security)
+async def get_security(context: Auth):
+    return context.tenant.settings or {}
+
+
+@router.put("/security", response_model=Security)
+async def put_security(body: Security, context: Admin, db: DB):
+    if body.require_mfa and context.via == "password" and not context.user.totp_enabled:
+        raise HTTPException(409, "Turn on two-factor sign-in for your own account first")
+    if context.via == "token":
+        raise HTTPException(403, "API tokens cannot change security settings")
+    context.tenant.settings = (context.tenant.settings or {}) | body.model_dump()
     await db.commit()
     return body
 
@@ -121,6 +141,11 @@ async def remove_member(user_id: uuid.UUID, context: Admin, db: DB):
         AccessToken.used_at.is_(None)))).scalars()
     for link in links:
         link.used_at = now()
+    tokens = (await db.execute(select(ApiToken).where(
+        ApiToken.tenant_id == context.tenant.id, ApiToken.user_id == user_id,
+        ApiToken.revoked_at.is_(None)))).scalars()
+    for token in tokens:
+        token.revoked_at = now()
     await db.delete(target)
     await db.commit()
 

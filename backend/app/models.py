@@ -47,6 +47,7 @@ class Tenant(Row, Base):
 
 class User(Row, Base):
     __tablename__ = "users"
+    __table_args__ = (UniqueConstraint("sso_subject", name="uq_users_sso_subject"),)
     email: Mapped[str] = mapped_column(String(254), unique=True, index=True)
     full_name: Mapped[str] = mapped_column(String(120))
     password_hash: Mapped[str] = mapped_column(String(80))  # "!" until an invite is accepted
@@ -55,6 +56,7 @@ class User(Row, Base):
     totp_last_step: Mapped[int] = mapped_column(Integer, default=0)
     recovery_codes: Mapped[list] = mapped_column(JSON, default=list)  # SHA-256 hashes
     session_version: Mapped[int] = mapped_column(Integer, default=0)  # raising it signs everyone out
+    sso_subject: Mapped[str | None] = mapped_column(String(300))  # "issuer|sub" once linked
 
 
 class Membership(Row, Base):
@@ -76,6 +78,37 @@ class AccessToken(Row, Base):
     token_hash: Mapped[str] = mapped_column(String(64), unique=True)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ApiToken(Row, Base):
+    """For other programs. Not Tenanted: it is how the firm is identified."""
+
+    __tablename__ = "api_tokens"
+    tenant_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("tenants.id"), index=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id"))
+    name: Mapped[str] = mapped_column(String(80))
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ReportLink(Row, Base):
+    """Lets a portfolio company send numbers without an account. Not Tenanted: it identifies the firm."""
+
+    __tablename__ = "report_links"
+    tenant_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("tenants.id"), index=True)
+    company_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("companies.id"), index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class RateHit(Row, Base):
+    """One attempt counted by the rate limiter, shared by every API copy."""
+
+    __tablename__ = "rate_hits"
+    key: Mapped[str] = mapped_column(String(400), index=True)
+    at: Mapped[float] = mapped_column(Float)
 
 
 class Job(Row, Base):
@@ -127,6 +160,18 @@ class Chunk(Tenanted, Base):
     position: Mapped[int] = mapped_column(Integer)
     page: Mapped[int | None] = mapped_column(Integer)
     text: Mapped[str] = mapped_column(Text)
+    embedding: Mapped[list | None] = mapped_column(JSON)
+    embedding_model: Mapped[str | None] = mapped_column(String(60))
+
+
+class Integration(Tenanted, Base):
+    """A CRM connection. The token is encrypted (core/vault.py)."""
+
+    __tablename__ = "integrations"
+    __table_args__ = (UniqueConstraint("tenant_id", "provider"),)
+    provider: Mapped[str] = mapped_column(String(20))
+    secret: Mapped[str] = mapped_column(Text)
+    last_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class Analysis(Tenanted, Base):
@@ -173,6 +218,7 @@ class Metric(Tenanted, Base):
     name: Mapped[str] = mapped_column(String(30))
     value: Mapped[float] = mapped_column(Float)
     as_of: Mapped[date] = mapped_column(Date)
+    source: Mapped[str] = mapped_column(String(10), default="firm")  # "company": sent through a report link
 
 
 class CashFlow(Tenanted, Base):

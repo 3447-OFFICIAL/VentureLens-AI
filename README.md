@@ -10,8 +10,9 @@ committee votes, portfolio returns and an audit trail.
 - **Ask the data room.** Answers with the source passages beside them.
 - **Committee.** One vote per signed-in member. A deal cannot close until the quorum approves.
 - **Portfolio.** MOIC, DPI and gross IRR from booked cash flows; runway alerts from metrics.
-- **Accounts.** Invite links, password reset, two-factor sign-in, four roles.
-- **CSV.** Import companies from a spreadsheet and export them.
+- **Accounts.** Invite links, password reset, two-factor sign-in (a firm can require it), single sign-on, four roles.
+- **Bringing data in.** CSV, HubSpot and Affinity import, email intake, and reporting links that portfolio
+  companies fill in without an account.
 - **Records.** Point-in-time metrics, analyses that are never edited, a hash-chained audit log.
 
 ## Run it
@@ -54,6 +55,33 @@ With `ANTHROPIC_API_KEY` set, this calls Claude (billed) on a synthetic data roo
 cd backend && python -m eval.run
 ```
 
+## Optional features
+
+Each is off until its settings are in `.env` (see `.env.example`).
+
+| Feature | Settings | Note |
+|---|---|---|
+| Single sign-on | `OIDC_*`, `APP_URL`, `ALLOW_SIGNUP=false` | Create your firm first, then turn sign-up off. |
+| Search by meaning | `VOYAGE_API_KEY` | Sends data room text to Voyage AI. Run `python -m app.backfill` for files already uploaded. |
+| Files in S3 | `S3_BUCKET` and AWS credentials | Needed to run API copies on more than one server. |
+
+**Several API copies** on one server share the database and the file volume:
+
+```bash
+docker compose up -d --build --scale api=3
+```
+
+**Email intake.** Create an API token under Settings, then have your mail rule or automation send each
+raw message. It is filed under the company named in the subject, like `[Ledgerline]`, or matched by
+the company's web domain. Attachments go in with it.
+
+```bash
+curl -X POST https://app.example.com/api/v1/inbound/email -H "Authorization: Bearer $TOKEN" -H "Content-Type: message/rfc822" --data-binary @message.eml
+```
+
+A token has member rights, so it can also start a CRM import on a schedule
+(`POST /api/v1/integrations/hubspot/sync`).
+
 ## Develop
 
 ```bash
@@ -83,11 +111,12 @@ row-level security test. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and
 
 ## Known limits
 
-- One API process: uploads are on local disk and rate limits are in memory.
-- No single sign-on, and a firm cannot yet require two-factor sign-in.
+- CRM import is one way and on demand: new companies only. Nothing is written back.
+- Email has to be sent to the API by a rule or automation; there is no mailbox connection.
 - Two-factor secrets are stored in the database without separate encryption.
+- API tokens skip two-factor sign-in and stay valid until revoked or their creator leaves the firm.
+- Search by meaning compares every passage of a firm in memory: fine for thousands, not millions.
 - OCR reads English, up to 100 scanned pages a file.
-- Keyword search (BM25), not semantic search.
-- Claude calls have been tested against a stand-in server, not yet with a real API key.
+- Claude, Voyage, HubSpot, Affinity and sign-on providers have been tested against stand-ins only.
 - `k8s/` and `infra/` are untested templates. They would create billable AWS resources.
 - Not certified (no SOC 2 or ISO 27001) and not penetration tested.
