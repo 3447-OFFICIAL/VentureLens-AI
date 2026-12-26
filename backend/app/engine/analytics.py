@@ -27,7 +27,11 @@ def xirr(flows: list[tuple[date, float]]) -> float | None:
 
 
 def performance(flows: list, today: date) -> dict:
-    """flows: rows with company_id, kind, amount, on_date. The latest valuation per company is its NAV."""
+    """flows: rows with company_id, kind, amount, on_date.
+
+    A company's NAV is its latest valuation, plus money put in and less money returned after that
+    date. Money moved on the valuation date itself is taken to be inside the valuation.
+    """
     invested = sum(f.amount for f in flows if f.kind == "investment")
     distributed = sum(f.amount for f in flows if f.kind == "distribution")
     marks: dict = {}
@@ -41,7 +45,13 @@ def performance(flows: list, today: date) -> dict:
             sign = 1 if flow.kind == "investment" else -1
             held[flow.company_id] = held.get(flow.company_id, 0) + sign * flow.amount
     unmarked = [c for c, cost in held.items() if c not in marks and cost > 0]
-    nav = sum(amount for _, amount in marks.values()) + sum(held[c] for c in unmarked)
+    since: dict = {}
+    for flow in flows:
+        if flow.kind != "valuation" and flow.company_id in marks and flow.on_date > marks[flow.company_id][0]:
+            sign = 1 if flow.kind == "investment" else -1
+            since[flow.company_id] = since.get(flow.company_id, 0) + sign * flow.amount
+    nav = (sum(max(amount + since.get(c, 0), 0) for c, (_, amount) in marks.items())
+           + sum(held[c] for c in unmarked))
     dated = [(f.on_date, -f.amount if f.kind == "investment" else f.amount) for f in flows if f.kind != "valuation"]
     if nav:
         dated.append((today, nav))

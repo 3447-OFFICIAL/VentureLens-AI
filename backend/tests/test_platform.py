@@ -2,6 +2,7 @@ import asyncio
 import base64
 import hashlib
 import json
+import os
 from datetime import UTC, datetime, timedelta
 from email.message import EmailMessage
 from urllib.parse import parse_qs, urlsplit
@@ -385,3 +386,38 @@ async def test_the_same_file_uploaded_twice_at_once_is_kept_once(client):
     [document] = (await client.get(url)).json()
     assert (await client.delete(f"{API}/documents/{document['id']}")).status_code == 204
     assert (await send()).status_code == 202  # a removed file can be added again
+
+
+async def test_money_moved_after_a_valuation_changes_the_value(client):
+    company_id = await company(client)
+    url = f"{API}/companies/{company_id}/cashflows"
+
+    async def book(kind, amount, on_date):
+        body = {"kind": kind, "amount": amount, "on_date": on_date, "reference": f"{kind}-{on_date}"}
+        assert (await client.post(url, json=body)).status_code == 201
+        return (await client.get(url)).json()["performance"]
+
+    await book("investment", 100, "2025-01-01")
+    assert (await book("valuation", 200, "2025-06-01"))["nav"] == 200
+    assert (await book("investment", 50, "2025-07-01"))["nav"] == 250
+    exited = await book("distribution", 250, "2025-08-01")
+    assert (exited["nav"], exited["moic"]) == (0, 1.67)
+    assert (await book("distribution", 10, "2025-09-01"))["nav"] == 0  # never below nothing
+
+
+@pytest.mark.skipif(not os.environ.get("TEST_DATABASE_URL"), reason="the lock is Postgres only")
+async def test_one_approval_closes_only_one_deal(client):
+    company_id = await company(client)
+    assert (await client.put(f"{API}/firm/thesis", json={"quorum": 1})).status_code == 200
+    deals = [(await client.post(f"{API}/deals", json={"company_id": company_id})).json() for _ in range(3)]
+    vote = {"vote": "YES", "conviction": 8}
+    assert (await client.put(f"{API}/companies/{company_id}/ic/vote", json=vote)).status_code == 200
+    results = await asyncio.gather(*(client.patch(
+        f"{API}/deals/{d['id']}", json={"stage": "Closed", "version": d["version"]}) for d in deals))
+    assert sorted(r.status_code for r in results) == [200, 409, 409]
+
+
+async def test_open_tasks_come_before_finished_ones(client):
+    for title, status in (("Old", "done"), ("New", "todo")):
+        assert (await client.post(f"{API}/tasks", json={"title": title, "status": status})).status_code == 201
+    assert [t["title"] for t in (await client.get(f"{API}/tasks")).json()] == ["New", "Old"]

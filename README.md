@@ -46,6 +46,9 @@ scripts/restore.sh backups/<folder> --yes
 Restoring replaces all current data. Backups are not encrypted: encrypt them and store them
 elsewhere.
 
+If you ran the earlier version of this project, its data is not carried over: it used a different
+database layout. Its `pgdata` volume is left untouched, so you can still read it with Postgres 15.
+
 ### Check AI accuracy
 
 With `ANTHROPIC_API_KEY` set, this calls Claude (billed) on a synthetic data room and writes

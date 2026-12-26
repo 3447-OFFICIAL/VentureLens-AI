@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useMe } from "@/components/me";
-import { Button, Card, Empty, ErrorNote, Field, Form, Input, Loading, PageHeader, TextArea, useAction } from "@/components/ui";
+import { Card, Empty, ErrorNote, Field, Form, Input, Loading, PageHeader, Pager, TextArea, useAction } from "@/components/ui";
 import { api, useData } from "@/lib/api";
 import type { Company } from "@/lib/types";
 
@@ -53,13 +53,7 @@ export default function Companies() {
               ))}
             </ul>
           )}
-          {data && (page > 0 || data.length > PAGE) && (
-            <nav aria-label="Pages of companies" className="mt-4 flex items-center justify-between gap-3">
-              <Button variant="ghost" disabled={page === 0} onClick={() => setPage(page - 1)}>Previous</Button>
-              <span className="text-sm text-muted-foreground">Page {page + 1}</span>
-              <Button variant="ghost" disabled={data.length <= PAGE} onClick={() => setPage(page + 1)}>Next</Button>
-            </nav>
-          )}
+          {data && (page > 0 || data.length > PAGE) && <Pager label="companies" page={page} more={data.length > PAGE} onChange={setPage} />}
         </Card>
         {canWrite && (
           <div className="space-y-6">

@@ -78,6 +78,16 @@ export function PageHeader({ title, subtitle, actions }: { title: string; subtit
   );
 }
 
+export function Pager({ label, page, more, onChange }: { label: string; page: number; more: boolean; onChange: (page: number) => void }) {
+  return (
+    <nav aria-label={`Pages of ${label}`} className="mt-4 flex items-center justify-between gap-3">
+      <Button variant="ghost" disabled={page === 0} onClick={() => onChange(page - 1)}>Previous</Button>
+      <span className="text-sm text-muted-foreground">Page {page + 1}</span>
+      <Button variant="ghost" disabled={!more} onClick={() => onChange(page + 1)}>Next</Button>
+    </nav>
+  );
+}
+
 export const Empty = ({ children }: { children: ReactNode }) => <p className="py-6 text-center text-sm text-muted-foreground">{children}</p>;
 
 export const ErrorNote = ({ message }: { message?: string }) =>

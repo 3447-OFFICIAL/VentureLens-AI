@@ -6,8 +6,9 @@ from typing import Literal
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from sqlalchemy import select, text
 
+from ..core.database import engine
 from ..deps import DB, Auth, Limit, Offset, Writer, apply_patch, check_refs, find
 from ..engine.scoring import committee_decision
 from ..models import DEAL_STAGES, Company, Deal, DiligenceItem, Task, User, Vote, now
@@ -57,6 +58,11 @@ def quorum_of(context) -> int:
 
 
 async def require_approval(db, context, company_id: uuid.UUID) -> None:
+    """Call before closing a deal. Holds a lock on the company until the transaction ends."""
+    # Otherwise two deals closing at once would both count the same round's votes. An advisory
+    # lock, not a row lock, so it cannot deadlock with the audit chain. SQLite is development only.
+    if engine.dialect.name == "postgresql":
+        await db.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 2))"), {"key": str(company_id)})
     decision = await decision_for(db, company_id, quorum_of(context), await current_round(db, company_id))
     if decision not in ("Approved", "Conditional"):
         raise HTTPException(409, f"The investment committee has not approved this deal ({decision.lower()}).")
@@ -247,7 +253,7 @@ class TaskOut(Out, TaskIn):
 
 @router.get("/tasks", response_model=list[TaskOut], tags=["tasks"])
 async def list_tasks(context: Auth, db: DB, limit: Limit = 200, offset: Offset = 0):
-    return (await db.execute(select(Task).order_by(Task.due.is_(None), Task.due, Task.created_at)
+    return (await db.execute(select(Task).order_by(Task.status == "done", Task.due.is_(None), Task.due, Task.created_at)
                              .limit(limit).offset(offset))).scalars().all()
 
 
