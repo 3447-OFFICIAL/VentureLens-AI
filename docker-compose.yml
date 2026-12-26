@@ -6,7 +6,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
       APP_DB_PASSWORD: ${APP_DB_PASSWORD:?set APP_DB_PASSWORD in .env (letters and digits)}
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      - pgdata16:/var/lib/postgresql/data
       - ./deploy/postgres-init.sh:/docker-entrypoint-initdb.d/init.sh:ro
     healthcheck:
       # Over TCP, so it only passes once the init script has finished.
@@ -63,5 +63,6 @@ services:
     restart: unless-stopped
 
 volumes:
-  pgdata:
+  # Named for its version: a volume made by Postgres 15 cannot be opened by 16.
+  pgdata16:
   documents:

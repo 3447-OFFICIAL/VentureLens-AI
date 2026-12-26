@@ -1,14 +1,19 @@
 "use client";
 
+import { useState } from "react";
 import { useMe } from "@/components/me";
-import { Badge, Button, Card, Empty, ErrorNote, Field, Form, Input, Loading, PageHeader, Select, useAction } from "@/components/ui";
+import { Badge, Button, Card, Empty, ErrorNote, Field, Form, Input, Loading, PageHeader, Pager, Select, useAction } from "@/components/ui";
 import { api, useData } from "@/lib/api";
 import { day } from "@/lib/format";
 import type { Company, Member, Task } from "@/lib/types";
 
+const PAGE = 50;
+
 export default function Tasks() {
   const { canWrite } = useMe();
-  const { data, error, reload } = useData<Task[]>("/tasks");
+  const [page, setPage] = useState(0);
+  // One extra row tells us whether another page follows.
+  const { data, error, reload } = useData<Task[]>(`/tasks?limit=${PAGE + 1}&offset=${page * PAGE}`);
   const { data: companies } = useData<Company[]>("/companies?limit=500");
   const { data: members } = useData<Member[]>("/firm/members");
   const action = useAction();
@@ -25,7 +30,7 @@ export default function Tasks() {
         <ErrorNote message={action.error} />
         {!data ? <Loading error={error} /> : data.length === 0 ? <Empty>No tasks.</Empty> : (
           <ul className="divide-y divide-border">
-            {data.map((task) => (
+            {data.slice(0, PAGE).map((task) => (
               <li key={task.id} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
                 <div>
                   <p className={task.status === "done" ? "text-muted-foreground line-through" : "font-medium"}>{task.title}</p>
@@ -47,6 +52,7 @@ export default function Tasks() {
             ))}
           </ul>
         )}
+        {data && (page > 0 || data.length > PAGE) && <Pager label="tasks" page={page} more={data.length > PAGE} onChange={setPage} />}
       </Card>
       {canWrite && (
         <Card title="New task" className="max-w-2xl">
