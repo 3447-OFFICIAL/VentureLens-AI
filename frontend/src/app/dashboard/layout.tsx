@@ -8,15 +8,12 @@ import { Loading } from "@/components/ui";
 import { api, useData } from "@/lib/api";
 import type { Me } from "@/lib/types";
 
-const NAV = [
-  ["/dashboard", "Overview"],
-  ["/dashboard/pipeline", "Pipeline"],
-  ["/dashboard/companies", "Companies"],
-  ["/dashboard/memos", "Memos"],
-  ["/dashboard/portfolio", "Portfolio"],
-  ["/dashboard/tasks", "Tasks"],
-  ["/dashboard/settings", "Settings"],
-  ["/dashboard/account", "Account"],
+const NAV: [string, [string, string][]][] = [
+  ["Today", [["/dashboard", "Overview"], ["/dashboard/alerts", "Alerts"], ["/dashboard/search", "Search"], ["/dashboard/tasks", "Tasks"]]],
+  ["Deals", [["/dashboard/pipeline", "Pipeline"], ["/dashboard/companies", "Companies"], ["/dashboard/diligence", "Diligence"],
+    ["/dashboard/committee", "Committee"], ["/dashboard/memos", "Memos"]]],
+  ["Fund", [["/dashboard/portfolio", "Portfolio"], ["/dashboard/analytics", "Analytics"]]],
+  ["Firm", [["/dashboard/settings", "Settings"], ["/dashboard/account", "Account"]]],
 ];
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
@@ -47,15 +44,19 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           </div>
           <div id="menu" className={`${menu ? "block" : "hidden"} md:block`}>
             <nav aria-label="Main" className="mt-4 flex flex-col gap-1">
-              {NAV.map(([href, label]) => {
-                const active = href === "/dashboard" ? pathname === href : pathname.startsWith(href);
-                return (
-                  <Link key={href} href={href} aria-current={active ? "page" : undefined} onClick={() => setMenu(false)}
-                    className={`rounded-md px-3 py-2.5 text-sm md:py-2 ${active ? "bg-side-active font-medium" : "text-side-muted hover:text-side-foreground"}`}>
-                    {label}
-                  </Link>
-                );
-              })}
+              {NAV.map(([group, links]) => (
+                <div key={group} role="group" aria-label={group} className="flex flex-col gap-1 border-t border-side-muted/25 pt-2 first:border-t-0 first:pt-0">
+                  {links.map(([href, label]) => {
+                    const active = href === "/dashboard" ? pathname === href : pathname.startsWith(href);
+                    return (
+                      <Link key={href} href={href} aria-current={active ? "page" : undefined} onClick={() => setMenu(false)}
+                        className={`rounded-md px-3 py-2.5 text-sm md:py-1.5 ${active ? "bg-side-active font-medium" : "text-side-muted hover:text-side-foreground"}`}>
+                        {label}
+                      </Link>
+                    );
+                  })}
+                </div>
+              ))}
             </nav>
             <div className="mt-4 border-t border-side-muted/25 pt-4">
               <p className="truncate text-sm">{me.full_name}</p>

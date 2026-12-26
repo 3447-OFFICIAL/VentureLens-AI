@@ -14,7 +14,7 @@ from app.core.database import SessionLocal, engine
 from app.core.observability import BodyLimit, RequestContext, configure_logging, render_metrics
 from app.engine.jobs import worker
 from app.models import Base
-from app.routers import auth, companies, firm, integrations, portfolio, sso, workflow
+from app.routers import auth, companies, firm, insights, integrations, portfolio, sso, workflow
 
 VERSION = "1.0.0"
 configure_logging()
@@ -52,7 +52,7 @@ app = FastAPI(
 app.add_middleware(BodyLimit, max_bytes=(settings.MAX_UPLOAD_MB + 1) * 1024 * 1024)
 app.add_middleware(RequestContext)
 
-for module in (auth, sso, firm, companies, workflow, portfolio, integrations):
+for module in (auth, sso, firm, companies, workflow, portfolio, integrations, insights):
     app.include_router(module.router, prefix="/api/v1")
 
 
