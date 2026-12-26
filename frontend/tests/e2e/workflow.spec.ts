@@ -103,6 +103,12 @@ test("a firm takes a company from first look to a closed deal", async ({ page })
 
   await page.setViewportSize({ width: 390, height: 844 });
   await shot("mobile");
+  for (const path of ["/dashboard", "/dashboard/companies", "/dashboard/pipeline", "/dashboard/settings"]) {
+    await page.goto(path);
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), path).toBeLessThanOrEqual(0);
+  }
+  await page.getByRole("button", { name: "Menu" }).click();
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page.getByRole("heading", { name: "Sign in to VentureLens" })).toBeVisible();
   await page.goto("/dashboard");

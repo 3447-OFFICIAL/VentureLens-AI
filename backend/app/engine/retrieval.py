@@ -4,6 +4,7 @@ Anthropic has no embeddings API, and keyword search needs no second vendor or ke
 the database, so one backup and one isolation rule cover them.
 """
 
+import asyncio
 import logging
 import math
 import re
@@ -161,7 +162,8 @@ async def search(db: AsyncSession, company_id: uuid.UUID | None, query: str, lim
     if company_id:
         statement = statement.where(Chunk.company_id == company_id)
     rows = (await db.execute(statement)).all()
-    scores = bm25(query, [chunk.text for chunk, _, _ in rows])
+    # Scoring is pure Python over every passage, so keep it off the event loop.
+    scores = await asyncio.to_thread(bm25, query, [chunk.text for chunk, _, _ in rows])
     by_words = sorted((i for i, value in enumerate(scores) if value > 0), key=lambda i: -scores[i])
     ranked = {i: scores[i] for i in by_words}
     similar = await _by_meaning(query, [chunk for chunk, _, _ in rows])
@@ -193,5 +195,5 @@ async def _by_meaning(query: str, chunks: list, top: int = 20) -> list[int]:
     except Exception:
         logger.exception("Query embedding failed; using keyword search")
         return []
-    closeness = {i: embeddings.cosine(vector, c.embedding) for i, c in usable}
+    closeness = await asyncio.to_thread(lambda: {i: embeddings.cosine(vector, c.embedding) for i, c in usable})
     return sorted(closeness, key=lambda i: -closeness[i])[:top]

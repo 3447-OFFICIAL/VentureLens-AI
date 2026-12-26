@@ -15,6 +15,7 @@ from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import func, select, update
+from sqlalchemy.exc import IntegrityError
 
 from ..core import storage
 from ..core.config import settings
@@ -152,6 +153,9 @@ async def get_company(company_id: uuid.UUID, context: Auth, db: DB):
 @router.patch("/companies/{company_id}", response_model=CompanyOut)
 async def update_company(company_id: uuid.UUID, body: CompanyPatch, context: Writer, db: DB):
     company = await find(db, Company, company_id)
+    if body.name and (await db.execute(select(Company.id).where(
+            func.lower(Company.name) == body.name.lower(), Company.id != company_id))).first():
+        raise HTTPException(409, "A company with that name already exists")
     apply_patch(company, body, required=("name", "stage"))
     await db.commit()
     return company
@@ -233,6 +237,7 @@ async def delete_document(document_id: uuid.UUID, context: Writer, db: DB):
 
 @router.post("/search")
 async def search_data_room(body: Question, context: Auth, db: DB):
+    await limiter.check(f"search:{context.user.id}", 300, 3600)
     return {"results": await search(db, body.company_id, body.query, limit=10)}
 
 
@@ -246,10 +251,20 @@ def job_out(job: Job) -> dict:
 
 @router.post("/companies/{company_id}/analyses", status_code=202)
 async def start_analysis(company_id: uuid.UUID, context: Writer, db: DB):
+    """Queue an analysis, or return the one already under way for this company."""
     await find(db, Company, company_id)
-    await limiter.check(f"analysis:{context.tenant.id}", settings.ANALYSES_PER_HOUR, 3600)
-    job = enqueue(db, context.tenant.id, context.user.id, ANALYSE, {"company_id": str(company_id)})
-    await db.commit()
+    tenant_id, user_id, key = context.tenant.id, context.user.id, f"analyse:{company_id}"
+    unfinished = select(Job).where(Job.tenant_id == tenant_id, Job.dedupe_key == key,
+                                   Job.status.in_(["queued", "running"]))
+    if job := (await db.execute(unfinished)).scalar_one_or_none():
+        return job_out(job)
+    await limiter.check(f"analysis:{tenant_id}", settings.ANALYSES_PER_HOUR, 3600)
+    job = enqueue(db, tenant_id, user_id, ANALYSE, {"company_id": str(company_id)}, dedupe_key=key)
+    try:
+        await db.commit()
+    except IntegrityError:  # another request queued it between the check and the insert
+        await db.rollback()
+        job = (await db.execute(unfinished)).scalar_one()
     return job_out(job)
 
 

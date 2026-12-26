@@ -47,7 +47,10 @@ check this against your NDAs.
   provider account on first use. Off while sign-up is open, which would let a stranger claim an address.
 - **Integrations:** CRM tokens are encrypted with a key derived from `SECRET_KEY`. API tokens are stored
   as hashes and capped at member rights. A reporting link accepts numbers and reveals only two names.
-- **Uploads:** type and size limits, server-chosen paths. Put a request size limit on your proxy too.
+- **Uploads:** type and size limits, server-chosen paths. The API refuses any request body more than
+  1 MB over the upload limit, whatever proxy is in front.
+- **Repeated requests:** the database allows one company per name in a firm and one unfinished analysis
+  per company, so a double click or two people at once cannot create duplicates or pay for two runs.
 - **Prompt injection:** documents are delimited and declared untrusted, the model has no tools, and
   quotes are checked in code. A hostile document can still skew a rating or the committee text.
 - **Committee:** each funding round is voted on afresh and closed deals are final. A cheque size changed

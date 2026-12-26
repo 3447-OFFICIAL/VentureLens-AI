@@ -39,7 +39,9 @@ export default function Tasks() {
                     onChange={(e) => write(() => api(`/tasks/${task.id}`, "PATCH", { status: e.target.value, version: task.version }))}>
                     <option value="todo">To do</option><option value="in_progress">In progress</option><option value="done">Done</option>
                   </Select>
-                  {canWrite && <Button variant="danger" onClick={() => write(() => api(`/tasks/${task.id}`, "DELETE"))}>Delete</Button>}
+                  {canWrite && <Button variant="danger" onClick={() => {
+                    if (window.confirm(`Delete the task "${task.title}"?`)) write(() => api(`/tasks/${task.id}`, "DELETE"));
+                  }}>Delete</Button>}
                 </div>
               </li>
             ))}

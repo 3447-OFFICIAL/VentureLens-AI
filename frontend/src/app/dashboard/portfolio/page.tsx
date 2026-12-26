@@ -39,7 +39,7 @@ export default function PortfolioPage() {
                   <tr key={c.company_id} className="border-t border-border">
                     <td className="py-2"><Link href={`/dashboard/companies/${c.company_id}`} className="hover:underline">{c.name}</Link></td>
                     <td>{money(c.invested)}</td><td>{money(c.nav)}</td><td>{multiple(c.moic)}</td><td>{percent(c.irr)}</td><td>{money(c.arr)}</td>
-                    <td className={c.runway_months != null && c.runway_months < 9 ? "text-amber-300" : ""}>{c.runway_months == null ? "—" : `${c.runway_months} mo`}</td>
+                    <td className={c.runway_months != null && c.runway_months < 9 ? "text-warn" : ""}>{c.runway_months == null ? "—" : `${c.runway_months} mo`}</td>
                   </tr>
                 ))}
               </tbody>

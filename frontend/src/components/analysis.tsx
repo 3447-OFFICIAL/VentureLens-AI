@@ -28,23 +28,23 @@ export function AnalysisView({ analysis }: { analysis: Analysis }) {
         <p className="mt-1 text-xs text-muted-foreground">
           {analysis.model ? `Model ${analysis.model}` : "No model was used: passages only"} · prompts {analysis.prompt_version}
         </p>
-        {review_error && <p className="mt-2 text-sm text-amber-300">{review_error}</p>}
+        {review_error && <p className="mt-2 text-sm text-warn">{review_error}</p>}
       </Card>
       {Object.entries(categories).map(([key, category]) => {
         const finding = findings[key];
         return (
           <Card key={key} title={category.title} actions={category.final == null ? <Badge>Not scored</Badge> : <Badge>{category.final}/100</Badge>}>
-            {finding.error && <p className="text-sm text-red-300">{finding.error}</p>}
+            {finding.error && <p className="text-sm text-bad">{finding.error}</p>}
             <ul className="space-y-3">
               {finding.claims.map((claim, i) => (
                 <li key={i} className="text-sm">
                   <p>{claim.claim}</p>
                   {!!claim.unsupported_figures?.length && (
-                    <p className="text-xs text-amber-300">Check this: {claim.unsupported_figures.join(", ")} does not appear in the quote.</p>
+                    <p className="text-xs text-warn">Check this: {claim.unsupported_figures.join(", ")} does not appear in the quote.</p>
                   )}
-                  <blockquote className="mt-1 border-l-2 border-primary pl-3 text-muted-foreground">
-                    “{claim.quote}”
-                    <footer className="text-xs">
+                  <blockquote className="mt-2 font-serif text-base leading-relaxed">
+                    <span className="marker">“{claim.quote}”</span>
+                    <footer className="mt-1 font-sans text-xs text-muted-foreground">
                       {claim.filename}{claim.page ? `, p. ${claim.page}` : ""} · {claim.source_type.replace("_", " ")}
                     </footer>
                   </blockquote>
@@ -66,7 +66,7 @@ export function AnalysisView({ analysis }: { analysis: Analysis }) {
               </details>
             )}
             {category.notes.length > 0 && finding.claims.length > 0 && (
-              <ul className="mt-3 text-xs text-amber-300">{category.notes.map((note) => <li key={note}>{note}</li>)}</ul>
+              <ul className="mt-3 text-xs text-warn">{category.notes.map((note) => <li key={note}>{note}</li>)}</ul>
             )}
           </Card>
         );

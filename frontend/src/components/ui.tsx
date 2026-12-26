@@ -3,13 +3,13 @@
 import { useState, type ComponentProps, type FormEvent, type ReactNode } from "react";
 
 const control =
-  "w-full rounded-md border border-input bg-card px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50";
+  "w-full rounded-md min-w-0 border border-input bg-card px-3 py-2 text-base sm:text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50";
 
 export function Button({ variant = "primary", className = "", ...props }: ComponentProps<"button"> & { variant?: "primary" | "ghost" | "danger" }) {
   const styles = {
     primary: "bg-primary text-primary-foreground hover:opacity-90",
     ghost: "border border-border hover:bg-accent",
-    danger: "border border-red-900 text-red-400 hover:bg-red-950",
+    danger: "border border-bad/50 text-bad hover:bg-bad/10",
   }[variant];
   return (
     <button
@@ -35,7 +35,7 @@ export const Select = (props: ComponentProps<"select">) => <select {...props} cl
 
 export function Card({ title, actions, children, className = "" }: { title?: string; actions?: ReactNode; children: ReactNode; className?: string }) {
   return (
-    <section className={`rounded-xl border border-border bg-card p-5 ${className}`}>
+    <section className={`min-w-0 rounded-lg border border-border bg-card p-5 ${className}`}>
       {(title || actions) && (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           {title && <h2 className="text-sm font-semibold">{title}</h2>}
@@ -50,9 +50,9 @@ export function Card({ title, actions, children, className = "" }: { title?: str
 export function Badge({ children, tone = "neutral" }: { children: ReactNode; tone?: "neutral" | "good" | "warn" | "bad" }) {
   const styles = {
     neutral: "border-border text-muted-foreground",
-    good: "border-emerald-900 text-emerald-400",
-    warn: "border-amber-900 text-amber-400",
-    bad: "border-red-900 text-red-400",
+    good: "border-good/40 text-good",
+    warn: "border-warn/40 text-warn",
+    bad: "border-bad/40 text-bad",
   }[tone];
   return <span className={`inline-block rounded-full border px-2 py-0.5 text-xs ${styles}`}>{children}</span>;
 }
@@ -73,7 +73,7 @@ export const Empty = ({ children }: { children: ReactNode }) => <p className="py
 
 export const ErrorNote = ({ message }: { message?: string }) =>
   message ? (
-    <p role="alert" className="rounded-md border border-red-900 bg-red-950/40 px-3 py-2 text-sm text-red-300">
+    <p role="alert" className="rounded-md border border-bad/50 bg-bad/10 px-3 py-2 text-sm text-bad">
       {message}
     </p>
   ) : null;
@@ -84,7 +84,7 @@ export function Loading({ error }: { error?: string }) {
 
 export function Stat({ label, value, hint }: { label: string; value: ReactNode; hint?: string }) {
   return (
-    <div className="rounded-xl border border-border bg-card p-4">
+    <div className="rounded-lg border border-border bg-card p-4">
       <p className="text-xs text-muted-foreground">{label}</p>
       <p className="mt-1 text-2xl font-semibold tabular-nums">{value}</p>
       {hint && <p className="mt-1 text-xs text-muted-foreground">{hint}</p>}
@@ -113,19 +113,24 @@ export function useAction() {
 }
 
 /** A form whose named fields arrive as an object; empty fields are left out. */
-export function Form({ onSubmit, submit, children, className = "", keepValues = false }: {
+export function Form({ onSubmit, submit, children, className = "", keepValues = false, done }: {
   onSubmit: (values: Record<string, string>) => Promise<unknown>;
   submit: string;
   children: ReactNode;
   className?: string;
   keepValues?: boolean;
+  done?: string;
 }) {
   const { busy, error, run } = useAction();
+  const [saved, setSaved] = useState(false);
   async function handle(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
     const values = Object.fromEntries([...new FormData(form)].filter(([, v]) => v !== "")) as Record<string, string>;
-    if ((await run(() => onSubmit(values))) && !keepValues) form.reset();
+    setSaved(false);
+    const ok = await run(() => onSubmit(values));
+    setSaved(ok);
+    if (ok && !keepValues) form.reset();
   }
   return (
     <form onSubmit={handle} className={`space-y-3 ${className}`}>
@@ -134,6 +139,7 @@ export function Form({ onSubmit, submit, children, className = "", keepValues = 
       <Button type="submit" disabled={busy}>
         {busy ? "Working…" : submit}
       </Button>
+      {done && <span role="status" className="ml-3 text-sm text-good">{saved && !busy ? done : ""}</span>}
     </form>
   );
 }

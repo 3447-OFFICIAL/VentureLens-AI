@@ -22,10 +22,13 @@ function ReportLink({ companyId }: { companyId: string }) {
           const { path } = await api<{ path: string }>(`/companies/${companyId}/report-link`, "POST");
           setUrl(`${window.location.origin}${path}`);
         })}>New reporting link</Button>
-        <Button variant="danger" disabled={action.busy} onClick={() => action.run(async () => {
-          await api(`/companies/${companyId}/report-link`, "DELETE");
-          setUrl("");
-        })}>Turn off link</Button>
+        <Button variant="danger" disabled={action.busy} onClick={() => {
+          if (!window.confirm("Turn off this company's reporting link? Anyone holding it can no longer send numbers.")) return;
+          action.run(async () => {
+            await api(`/companies/${companyId}/report-link`, "DELETE");
+            setUrl("");
+          });
+        }}>Turn off link</Button>
       </span>
       {url && <Field label="Send this to the company (shown once)"><Input readOnly value={url} onFocus={(e) => e.target.select()} /></Field>}
     </div>

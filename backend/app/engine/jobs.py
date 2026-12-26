@@ -29,8 +29,10 @@ class PermanentError(Exception):
     """Retrying cannot help. The message is shown to the user."""
 
 
-def enqueue(db: AsyncSession, tenant_id: uuid.UUID, user_id: uuid.UUID, kind: str, payload: dict) -> Job:
-    job = Job(id=uuid.uuid4(), tenant_id=tenant_id, user_id=user_id, kind=kind, payload=payload)
+def enqueue(db: AsyncSession, tenant_id: uuid.UUID, user_id: uuid.UUID, kind: str, payload: dict,
+            dedupe_key: str | None = None) -> Job:
+    job = Job(id=uuid.uuid4(), tenant_id=tenant_id, user_id=user_id, kind=kind, payload=payload,
+              status="queued", attempts=0, dedupe_key=dedupe_key)
     db.add(job)
     return job
 
