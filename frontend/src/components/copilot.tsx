@@ -6,7 +6,7 @@ import { readEvents, request } from "@/lib/api";
 
 type Source = { chunk_id: string; label: string; text: string };
 
-export function Copilot({ companyId }: { companyId: string }) {
+export function Copilot({ companyId }: { companyId?: string }) {
   const [question, setQuestion] = useState("");
   const [answer, setAnswer] = useState("");
   const [sources, setSources] = useState<Source[]>([]);

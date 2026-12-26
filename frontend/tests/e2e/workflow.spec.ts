@@ -222,6 +222,27 @@ function totp(secret: string, ahead: number) {
   return String((digest.readUInt32BE(offset) & 0x7fffffff) % 1_000_000).padStart(6, "0");
 }
 
+test("every page in the menu opens, and the public pages link to each other", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("link", { name: "See how it works" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("committee decision");
+  await page.getByRole("navigation", { name: "Site" }).getByRole("link", { name: "Security" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Security" })).toBeVisible();
+
+  await page.goto("/signup");
+  await page.getByLabel("Your name").fill("Nia");
+  await page.getByLabel("Firm name").fill("Menu Capital");
+  await page.getByLabel("Work email").fill(`menu${Date.now()}@example.com`);
+  await page.getByLabel("Password (10 characters or more)").fill("correct horse battery");
+  await page.getByRole("button", { name: "Create account" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Overview" })).toBeVisible();
+  for (const name of ["Alerts", "Search", "Diligence", "Committee", "Analytics", "Portfolio", "Tasks", "Overview"]) {
+    await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name, exact: true }).click();
+    await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
+    await expect(page.locator("main [role=alert]")).toHaveCount(0);
+  }
+});
+
 test("tabs survive a reload, fields explain themselves, and a wrong address has a way back", async ({ page }) => {
   await page.goto("/signup");
   await page.getByLabel("Work email").fill("not-an-email");

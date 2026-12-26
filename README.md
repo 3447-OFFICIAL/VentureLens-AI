@@ -13,6 +13,8 @@ committee votes, portfolio returns and an audit trail.
 - **Accounts.** Invite links, password reset, two-factor sign-in (a firm can require it), single sign-on, four roles.
 - **Bringing data in.** CSV, HubSpot and Affinity import, email intake, and reporting links that portfolio
   companies fill in without an account.
+- **Across the firm.** Search every data room, one queue each for diligence and committee, alerts, and
+  analytics with a CSV export.
 - **Records.** Point-in-time metrics, analyses that are never edited, a hash-chained audit log.
 
 ## Run it
