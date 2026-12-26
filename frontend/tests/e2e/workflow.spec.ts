@@ -275,3 +275,23 @@ test("one refused file does not stop the other uploads, and pages cannot be fram
   await expect(page.locator("main [role=alert]")).toContainText("fake.pdf: That file is not a PDF");
   await expect(page.getByRole("link", { name: "notes.txt" })).toBeVisible();
 });
+
+test("the owner changes a teammate's role", async ({ page }) => {
+  await page.goto("/signup");
+  await page.getByLabel("Your name").fill("Cy Owner");
+  await page.getByLabel("Firm name").fill("Cy Capital");
+  await page.getByLabel("Work email").fill(`cy-${Date.now()}@example.com`);
+  await page.getByLabel("Password (10 characters or more)").fill("correct horse battery");
+  await page.getByRole("button", { name: "Create account" }).click();
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Settings" }).click();
+  await page.getByLabel("Name", { exact: true }).fill("Dee Analyst");
+  await page.getByLabel("Email", { exact: true }).fill(`dee-${Date.now()}@example.com`);
+  await page.getByRole("button", { name: "Add member" }).click();
+
+  const role = page.getByLabel("Role of Dee Analyst");
+  await expect(role).toHaveValue("member");
+  await role.selectOption("viewer");
+  await expect(role).toBeEnabled();
+  await page.reload();
+  await expect(role).toHaveValue("viewer");
+});

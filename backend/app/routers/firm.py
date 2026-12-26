@@ -36,12 +36,19 @@ class Security(BaseModel):
     require_mfa: bool = False
 
 
+ASSIGNABLE = "^(viewer|member|admin)$"  # a firm keeps the one owner it signed up with
+
+
+class RoleChange(BaseModel):
+    role: str = Field(pattern=ASSIGNABLE)
+
+
 class NewMember(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
 
     email: EmailStr
     full_name: str = Field(min_length=1, max_length=120)
-    role: str = Field(default="member", pattern="^(viewer|member|admin)$")
+    role: str = Field(default="member", pattern=ASSIGNABLE)
 
 
 @router.get("/thesis", response_model=Thesis)
@@ -118,6 +125,14 @@ async def _manageable(db, context, user_id: uuid.UUID) -> tuple[User, Membership
     if ROLES.index(row[1].role) >= ROLES.index(context.role):
         raise HTTPException(403, "You can only do this for members below your own role")
     return row[0], row[1]
+
+
+@router.patch("/members/{user_id}", status_code=204)
+async def change_role(user_id: uuid.UUID, body: RoleChange, context: Admin, db: DB):
+    """Takes effect on the member's next request: the role is read every time."""
+    _, membership = await _manageable(db, context, user_id)
+    membership.role = body.role
+    await db.commit()
 
 
 @router.post("/members/{user_id}/reset-link", status_code=201)
