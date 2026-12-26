@@ -88,6 +88,22 @@ export function Pager({ label, page, more, onChange }: { label: string; page: nu
   );
 }
 
+/** A list in a visible frame. The empty message stays inside it, under the headings. */
+export function Table({ label, head, empty, children }: { label: string; head: string[]; empty?: ReactNode; children?: ReactNode }) {
+  return (
+    <div role="region" aria-label={label} tabIndex={0} className="overflow-x-auto rounded-lg border border-border bg-card">
+      <table className="w-full text-left text-sm [&_td]:px-4 [&_td]:py-3 [&_th]:px-4 [&_th]:py-2.5">
+        <caption className="sr-only">{label}</caption>
+        <thead className="bg-muted text-xs text-muted-foreground">
+          <tr>{head.map((name) => <th key={name} scope="col" className="font-medium">{name}</th>)}</tr>
+        </thead>
+        <tbody className="divide-y divide-border">{children}</tbody>
+      </table>
+      {empty && <div className="border-t border-border px-4 py-6 text-center text-sm text-muted-foreground">{empty}</div>}
+    </div>
+  );
+}
+
 export const Empty = ({ children }: { children: ReactNode }) => <p className="py-6 text-center text-sm text-muted-foreground">{children}</p>;
 
 export const ErrorNote = ({ message }: { message?: string }) =>
