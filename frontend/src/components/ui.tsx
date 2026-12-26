@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ComponentProps, type FormEvent, type ReactNode } from "react";
+import { useId, useState, type ComponentProps, type FormEvent, type ReactNode } from "react";
 
 const control =
   "w-full rounded-md min-w-0 border border-input bg-card px-3 py-2 text-base sm:text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50";
@@ -20,12 +20,21 @@ export function Button({ variant = "primary", className = "", ...props }: Compon
   );
 }
 
+/** A labelled control that says what is wrong when you leave it, and stops saying so while you fix it. */
 export function Field({ label, children, className = "" }: { label: string; children: ReactNode; className?: string }) {
+  const [problem, setProblem] = useState("");
+  const id = useId();
+  type Control = HTMLInputElement;
   return (
-    <label className={`block space-y-1 text-xs font-medium text-muted-foreground ${className}`}>
-      <span>{label}</span>
-      {children}
-    </label>
+    <div className={className}>
+      <label className="block space-y-1 text-xs font-medium text-muted-foreground" aria-describedby={problem ? id : undefined}
+        onBlur={(e) => setProblem((e.target as unknown as Control).validationMessage ?? "")}
+        onFocus={() => setProblem("")} onChange={() => setProblem("")}>
+        <span>{label}</span>
+        {children}
+      </label>
+      {problem && <p id={id} role="alert" className="mt-1 text-xs text-bad">{problem}</p>}
+    </div>
   );
 }
 

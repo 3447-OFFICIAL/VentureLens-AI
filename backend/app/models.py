@@ -180,6 +180,11 @@ class Document(Tenanted, Base):
     size: Mapped[int] = mapped_column(Integer, default=0)
 
 
+# The same file once per data room, even when two uploads arrive together.
+Index("uq_documents_company_sha256", Document.company_id, Document.sha256, unique=True,
+      postgresql_where=text("deleted_at IS NULL"), sqlite_where=text("deleted_at IS NULL"))
+
+
 class Chunk(Tenanted, Base):
     __tablename__ = "chunks"
     company_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("companies.id"), index=True)

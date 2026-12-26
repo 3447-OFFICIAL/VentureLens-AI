@@ -371,3 +371,17 @@ async def test_repeat_clicks_queue_one_analysis(client):
     assert len({r.json()["id"] for r in together}) == 1
     await jobs.run_pending()  # it finishes, so a new run is allowed again
     assert (await client.post(url)).json()["id"] != together[0].json()["id"]
+
+
+async def test_the_same_file_uploaded_twice_at_once_is_kept_once(client):
+    company_id = await company(client)
+    url = f"{API}/companies/{company_id}/documents"
+
+    def send():
+        return client.post(url, files={"file": ("notes.txt", b"Revenue grew.", "text/plain")})
+
+    results = await asyncio.gather(send(), send(), send())
+    assert sorted(r.status_code for r in results) == [202, 409, 409]
+    [document] = (await client.get(url)).json()
+    assert (await client.delete(f"{API}/documents/{document['id']}")).status_code == 204
+    assert (await send()).status_code == 202  # a removed file can be added again

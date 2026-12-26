@@ -3,14 +3,18 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useMe } from "@/components/me";
-import { Card, Empty, ErrorNote, Field, Form, Input, Loading, PageHeader, TextArea, useAction } from "@/components/ui";
+import { Button, Card, Empty, ErrorNote, Field, Form, Input, Loading, PageHeader, TextArea, useAction } from "@/components/ui";
 import { api, useData } from "@/lib/api";
 import type { Company } from "@/lib/types";
+
+const PAGE = 50;
 
 export default function Companies() {
   const { canWrite } = useMe();
   const [query, setQuery] = useState("");
-  const { data, error, reload } = useData<Company[]>(`/companies?q=${encodeURIComponent(query)}`);
+  const [page, setPage] = useState(0);
+  // One extra row tells us whether another page follows.
+  const { data, error, reload } = useData<Company[]>(`/companies?q=${encodeURIComponent(query)}&limit=${PAGE + 1}&offset=${page * PAGE}`);
 
   const upload = useAction();
   const [imported, setImported] = useState<string>();
@@ -35,10 +39,10 @@ export default function Companies() {
         actions={<a href="/api/v1/companies/export.csv" className="text-sm underline">Export CSV</a>} />
       <div className="grid grid-cols-[minmax(0,1fr)] gap-6 xl:grid-cols-[minmax(0,1fr)_20rem]">
         <Card>
-          <Input type="search" aria-label="Search companies" placeholder="Search by name" value={query} onChange={(e) => setQuery(e.target.value)} />
+          <Input type="search" aria-label="Search companies" placeholder="Search by name" value={query} onChange={(e) => { setQuery(e.target.value); setPage(0); }} />
           {!data ? <Loading error={error} /> : data.length === 0 ? <Empty>No companies found.</Empty> : (
             <ul className="mt-3 divide-y divide-border">
-              {data.map((company) => (
+              {data.slice(0, PAGE).map((company) => (
                 <li key={company.id}>
                   <Link href={`/dashboard/companies/${company.id}`} className="block rounded-md px-2 py-3 hover:bg-accent">
                     <span className="font-medium">{company.name}</span>
@@ -48,6 +52,13 @@ export default function Companies() {
                 </li>
               ))}
             </ul>
+          )}
+          {data && (page > 0 || data.length > PAGE) && (
+            <nav aria-label="Pages of companies" className="mt-4 flex items-center justify-between gap-3">
+              <Button variant="ghost" disabled={page === 0} onClick={() => setPage(page - 1)}>Previous</Button>
+              <span className="text-sm text-muted-foreground">Page {page + 1}</span>
+              <Button variant="ghost" disabled={data.length <= PAGE} onClick={() => setPage(page + 1)}>Next</Button>
+            </nav>
           )}
         </Card>
         {canWrite && (

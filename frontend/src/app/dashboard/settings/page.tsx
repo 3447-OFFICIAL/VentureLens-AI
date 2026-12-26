@@ -144,7 +144,7 @@ function Audit() {
       <ErrorNote message={action.error} />
       <p role="status" className="mb-2 text-sm">{result}</p>
       {!data ? <Loading error={error} /> : (
-        <ul className="max-h-80 divide-y divide-border overflow-y-auto text-xs">
+        <ul tabIndex={0} aria-label="Audit entries" className="max-h-80 divide-y divide-border overflow-y-auto text-xs">
           {data.map((e) => <li key={e.seq} className="py-2">#{e.seq} · {new Date(e.at).toLocaleString()} · {e.actor} {VERB[e.action] ?? e.action} a {noun(e.resource)}</li>)}
         </ul>
       )}
