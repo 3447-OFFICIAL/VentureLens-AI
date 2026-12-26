@@ -20,6 +20,7 @@ from openpyxl import load_workbook
 from pypdf import PdfReader
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import defer
 
 from ..core.config import settings
 from ..models import Chunk, Document
@@ -161,6 +162,8 @@ async def search(db: AsyncSession, company_id: uuid.UUID | None, query: str, lim
     statement = select(Chunk, Document.filename, Document.source_type).join(Document, Chunk.document_id == Document.id)
     if company_id:
         statement = statement.where(Chunk.company_id == company_id)
+    if not embeddings.enabled():
+        statement = statement.options(defer(Chunk.embedding))  # large, and only used for meaning
     rows = (await db.execute(statement)).all()
     # Scoring is pure Python over every passage, so keep it off the event loop.
     scores = await asyncio.to_thread(bm25, query, [chunk.text for chunk, _, _ in rows])
