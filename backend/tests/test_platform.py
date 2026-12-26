@@ -471,6 +471,9 @@ async def test_views_across_companies(client):
     assert row["runway_months"] == 6.0 and row["deal_stage"] == "IC" and row["sector"]
     before = (await client.get(f"{API}/analytics", params={"known_at": "2020-01-01T00:00:00Z"})).json()[0]
     assert before["arr"] is None
+    await client.post(f"{API}/deals", json={"company_id": company_id, "stage": "Lead"})
+    row = (await client.get(f"{API}/analytics")).json()[0]
+    assert row["deal_stages"] == ["IC", "Lead"] and row["deal_stage"] == "Lead"  # every deal is counted
     export = await client.get(f"{API}/analytics/export.csv")
     assert export.text.splitlines()[0].startswith("name,sector") and "840000" in export.text
 
@@ -478,3 +481,16 @@ async def test_views_across_companies(client):
         await sign_up(other, "x@other.example.com", "Other Capital")
         for path in ("diligence", "committee", "analytics"):
             assert (await other.get(f"{API}/{path}")).json() == []
+
+
+async def test_analyses_page_with_an_offset(client):
+    company_id = await company(client)
+    await client.post(f"{API}/companies/{company_id}/documents",
+                      files={"file": ("room.txt", b"Annual recurring revenue reached 840,000 dollars.", "text/plain")})
+    await jobs.run_pending()
+    for _ in range(2):
+        await client.post(f"{API}/companies/{company_id}/analyses")
+        await jobs.run_pending()
+    every = (await client.get(f"{API}/analyses")).json()
+    second = (await client.get(f"{API}/analyses", params={"limit": 1, "offset": 1})).json()
+    assert len(every) == 2 and second == every[1:2]

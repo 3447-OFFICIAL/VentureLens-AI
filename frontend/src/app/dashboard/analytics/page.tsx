@@ -7,7 +7,7 @@ import { useData } from "@/lib/api";
 import { money } from "@/lib/format";
 
 type Row = {
-  company_id: string; name: string; sector: string; deal_stage: string | null; arr: number | null;
+  company_id: string; name: string; sector: string; deal_stages: string[]; arr: number | null;
   monthly_burn: number | null; cash: number | null; runway_months: number | null; score: number | null; coverage: number | null;
 };
 const STAGES = ["Lead", "Screen", "Diligence", "IC", "Term Sheet", "Closed", "Passed"];
@@ -47,8 +47,8 @@ export default function Analytics() {
   const known = asOf ? `known_at=${asOf}T23:59:59Z` : "";
   const { data, error } = useData<Row[]>(`/analytics?${known}`);
   const rows = (data ?? []).filter((r) => !sector || r.sector === sector);
-  const count = (labels: string[], of: (r: Row) => string | null): [string, number][] =>
-    labels.map((label): [string, number] => [label, rows.filter((r) => of(r) === label).length]).filter(([, n]) => n > 0);
+  const count = (labels: string[], values: string[]): [string, number][] =>
+    labels.map((label): [string, number] => [label, values.filter((v) => v === label).length]).filter(([, n]) => n > 0);
   const sectors = [...new Set((data ?? []).map((r) => r.sector))].sort();
   const scores = rows.flatMap((r) => (r.score == null ? [] : [r.score]));
   const exportUrl = `/api/v1/analytics/export.csv?${known}${sector ? `&sector=${encodeURIComponent(sector)}` : ""}`;
@@ -77,8 +77,8 @@ export default function Analytics() {
             <Stat label="Under 12 months of runway" value={rows.filter((r) => r.runway_months != null && r.runway_months < 12).length} />
           </div>
           <div className="grid gap-6 lg:grid-cols-2">
-            <Bars title="Deals by stage today" data={count(STAGES, (r) => r.deal_stage)} />
-            <Bars title="Companies by sector" data={count(sectors, (r) => r.sector).sort((a, b) => b[1] - a[1])} />
+            <Bars title="Deals by stage today" data={count(STAGES, rows.flatMap((r) => r.deal_stages))} />
+            <Bars title="Companies by sector" data={count(sectors, rows.map((r) => r.sector)).sort((a, b) => b[1] - a[1])} />
           </div>
           <Table label="Company figures" head={["Company", "Score", "Evidence", "ARR", "Monthly burn", "Cash", "Runway"]}
             empty={rows.length === 0 ? "No companies yet." : undefined}>
