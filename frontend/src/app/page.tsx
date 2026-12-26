@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Site, SignUp } from "@/components/site";
 
 const POINTS = [
   ["Claims quote their source", "A finding appears only when its quote is found word for word in your data room. Everything else is left out."],
@@ -9,17 +10,16 @@ const POINTS = [
 
 export default function Home() {
   return (
-    <main className="mx-auto w-full max-w-5xl px-6 py-16">
-      <p className="font-semibold">VentureLens AI</p>
-      <div className="mt-10 grid items-start gap-10 lg:grid-cols-[1.1fr_1fr]">
+    <Site>
+      <div className="grid items-start gap-10 lg:grid-cols-[1.1fr_1fr]">
         <div>
           <h1 className="text-4xl leading-tight font-semibold sm:text-5xl">Diligence where every claim shows its evidence.</h1>
           <p className="mt-5 max-w-xl text-muted-foreground">
             A workspace for small venture funds: pipeline, data room, memo, committee vote and portfolio returns in one place.
           </p>
           <div className="mt-8 flex flex-wrap gap-3">
-            <Link href="/signup" className="rounded-md bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground hover:opacity-90">Create your firm</Link>
-            <Link href="/login" className="rounded-md border border-input px-4 py-2.5 text-sm font-medium hover:bg-accent">Sign in</Link>
+            <SignUp />
+            <Link href="/how-it-works" className="rounded-md border border-input px-4 py-2.5 text-sm font-medium hover:bg-accent">See how it works</Link>
           </div>
         </div>
         <figure className="rounded-lg border border-border bg-card p-6">
@@ -41,6 +41,6 @@ export default function Home() {
           </div>
         ))}
       </dl>
-    </main>
+    </Site>
   );
 }

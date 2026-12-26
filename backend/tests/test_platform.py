@@ -448,3 +448,49 @@ async def test_a_quote_can_be_read_in_its_source(client):
 
     await client.delete(f"{API}/documents/{document_id}")
     assert (await client.get(url, params=quote)).status_code == 404
+
+
+async def test_views_across_companies(client):
+    company_id = await company(client)
+    await client.post(f"{API}/companies/{company_id}/diligence/template")
+    await client.post(f"{API}/deals", json={"company_id": company_id, "stage": "IC", "amount": 500000})
+    for name, value in (("arr", 840000), ("monthly_burn", 100000), ("cash", 600000)):
+        await client.post(f"{API}/companies/{company_id}/metrics",
+                          json={"name": name, "value": value, "as_of": "2026-01-31"})
+
+    queue = (await client.get(f"{API}/diligence", params={"limit": 3})).json()
+    assert [i["severity"] for i in queue] == ["Critical", "Critical", "High"]
+    assert (await client.get(f"{API}/diligence", params={"status": "Passed"})).json() == []
+    assert len((await client.get(f"{API}/diligence", params={"q": "cap table"})).json()) == 1
+
+    await client.put(f"{API}/companies/{company_id}/ic/vote", json={"vote": "YES", "conviction": 8})
+    waiting = (await client.get(f"{API}/committee")).json()
+    assert waiting[0]["votes"] == 1 and waiting[0]["my_vote"] == "YES" and waiting[0]["decision"] == "Pending quorum"
+
+    row = (await client.get(f"{API}/analytics")).json()[0]
+    assert row["runway_months"] == 6.0 and row["deal_stage"] == "IC" and row["sector"]
+    before = (await client.get(f"{API}/analytics", params={"known_at": "2020-01-01T00:00:00Z"})).json()[0]
+    assert before["arr"] is None
+    await client.post(f"{API}/deals", json={"company_id": company_id, "stage": "Lead"})
+    row = (await client.get(f"{API}/analytics")).json()[0]
+    assert row["deal_stages"] == ["IC", "Lead"] and row["deal_stage"] == "Lead"  # every deal is counted
+    export = await client.get(f"{API}/analytics/export.csv")
+    assert export.text.splitlines()[0].startswith("name,sector") and "840000" in export.text
+
+    async with new_client() as other:
+        await sign_up(other, "x@other.example.com", "Other Capital")
+        for path in ("diligence", "committee", "analytics"):
+            assert (await other.get(f"{API}/{path}")).json() == []
+
+
+async def test_analyses_page_with_an_offset(client):
+    company_id = await company(client)
+    await client.post(f"{API}/companies/{company_id}/documents",
+                      files={"file": ("room.txt", b"Annual recurring revenue reached 840,000 dollars.", "text/plain")})
+    await jobs.run_pending()
+    for _ in range(2):
+        await client.post(f"{API}/companies/{company_id}/analyses")
+        await jobs.run_pending()
+    every = (await client.get(f"{API}/analyses")).json()
+    second = (await client.get(f"{API}/analyses", params={"limit": 1, "offset": 1})).json()
+    assert len(every) == 2 and second == every[1:2]

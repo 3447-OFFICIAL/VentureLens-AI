@@ -317,9 +317,10 @@ def analysis_summary(a: Analysis, company: str) -> dict:
 
 
 @router.get("/analyses")
-async def list_analyses(context: Auth, db: DB, company_id: uuid.UUID | None = None, limit: Limit = 50):
+async def list_analyses(context: Auth, db: DB, company_id: uuid.UUID | None = None,
+                        limit: Limit = 50, offset: Offset = 0):
     statement = (select(Analysis, Company.name).join(Company, Company.id == Analysis.company_id)
-                 .order_by(Analysis.created_at.desc()).limit(limit))
+                 .order_by(Analysis.created_at.desc(), Analysis.id).limit(limit).offset(offset))
     if company_id:
         statement = statement.where(Analysis.company_id == company_id)
     return [analysis_summary(a, name) for a, name in (await db.execute(statement)).all()]
