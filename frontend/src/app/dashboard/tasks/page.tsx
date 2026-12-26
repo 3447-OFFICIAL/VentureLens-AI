@@ -1,218 +1,72 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
-import { 
-  CheckSquare, Plus, Trash2, Loader2
-} from "lucide-react";
+import { useState } from "react";
+import { useMe } from "@/components/me";
+import { Badge, Button, Card, Empty, ErrorNote, Field, Form, Input, Loading, PageHeader, Pager, Select, useAction } from "@/components/ui";
+import { api, useData } from "@/lib/api";
+import { day } from "@/lib/format";
+import type { Company, Member, Task } from "@/lib/types";
 
-import { api } from "@/lib/api";
+const PAGE = 50;
 
-interface Task {
-  id: string;
-  title: string;
-  priority: string;
-  due?: string;
-  assignee?: string;
-  company?: string;
-  status: string;
-}
-
-export default function TasksModule() {
-  const [tasks, setTasks] = useState<Task[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
-  
-  const [newTitle, setNewTitle] = useState("");
-  const [newPriority, setNewPriority] = useState("Medium");
-  const [newCompany, setNewCompany] = useState("");
-  const [newDue, setNewDue] = useState("In 2 days");
-  const [creating, setCreating] = useState(false);
-
-  const fetchTasks = async () => {
-    try {
-      setLoading(true);
-      setError("");
-      const data = await api.get<Task[]>("/tasks/");
-      setTasks(data);
-    } catch (err: any) {
-      setError(err.message || "Failed to load tasks.");
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    fetchTasks();
-  }, []);
-
-  const handleToggleTask = async (id: string, currentStatus: string) => {
-    const nextStatus = currentStatus === "done" ? "todo" : "done";
-    
-    // Optimistic update
-    setTasks(prev => prev.map(t => t.id === id ? { ...t, status: nextStatus } : t));
-
-    try {
-      await api.patch(`/tasks/${id}`, { status: nextStatus });
-    } catch (err: any) {
-      // Revert optimistic update
-      setTasks(prev => prev.map(t => t.id === id ? { ...t, status: currentStatus } : t));
-      alert(err.message || "Failed to update status.");
-    }
-  };
-
-  const handleCreateTask = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newTitle.trim()) return;
-
-    setCreating(true);
-    try {
-      await api.post("/tasks/", {
-        title: newTitle,
-        priority: newPriority,
-        due: newDue,
-        company: newCompany || "Global",
-        assignee: "JD",
-        status: "todo"
-      });
-
-      setNewTitle("");
-      setNewCompany("");
-      await fetchTasks();
-    } catch (err: any) {
-      alert(err.message || "Failed to create task.");
-    } finally {
-      setCreating(false);
-    }
-  };
-
-  const handleDeleteTask = async (id: string) => {
-    // Optimistic update
-    setTasks(prev => prev.filter(t => t.id !== id));
-
-    try {
-      await api.delete(`/tasks/${id}`);
-    } catch (err: any) {
-      await fetchTasks();
-      alert(err.message || "Failed to delete task.");
-    }
+export default function Tasks() {
+  const { canWrite } = useMe();
+  const [page, setPage] = useState(0);
+  // One extra row tells us whether another page follows.
+  const { data, error, reload } = useData<Task[]>(`/tasks?limit=${PAGE + 1}&offset=${page * PAGE}`);
+  const { data: companies } = useData<Company[]>("/companies?limit=500");
+  const { data: members } = useData<Member[]>("/firm/members");
+  const action = useAction();
+  const write = async (work: () => Promise<unknown>) => { await action.run(work); reload(); };
+  const nameOf = (list: { id: string; name?: string; full_name?: string }[] | undefined, id: string | null) => {
+    const found = list?.find((x) => x.id === id);
+    return found?.name ?? found?.full_name;
   };
 
   return (
-    <div className="flex flex-col h-full w-full space-y-6 text-zinc-300 font-sans">
-      
-      {/* Header */}
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-        <div>
-          <h1 className="text-2xl font-bold font-geist tracking-tight text-white flex items-center gap-2">
-            <CheckSquare className="h-6 w-6 text-blue-500" /> Task Management
-          </h1>
-          <p className="text-zinc-500 text-xs mt-1">Track checklist items and due diligence tasks.</p>
-        </div>
-      </div>
-
-      {/* Task input form */}
-      <form onSubmit={handleCreateTask} className="bg-zinc-950/40 border border-border/40 p-4 rounded-xl flex flex-col md:flex-row gap-3 items-end md:items-center">
-        <div className="flex-1 space-y-1 w-full">
-          <input 
-            type="text" 
-            required
-            value={newTitle}
-            onChange={(e) => setNewTitle(e.target.value)}
-            placeholder="Add new diligence task..." 
-            className="w-full bg-zinc-900 border border-zinc-800 rounded-lg text-xs px-3 py-2 text-white focus:outline-none focus:border-blue-500"
-          />
-        </div>
-        
-        <input 
-          type="text" 
-          value={newCompany}
-          onChange={(e) => setNewCompany(e.target.value)}
-          placeholder="Company Name (optional)" 
-          className="w-44 bg-zinc-900 border border-zinc-800 rounded-lg text-xs px-3 py-2 text-white focus:outline-none focus:border-blue-500"
-        />
-
-        <select 
-          value={newPriority}
-          onChange={(e) => setNewPriority(e.target.value)}
-          className="bg-zinc-900 border border-zinc-800 rounded-lg text-xs px-3 py-2 text-zinc-400 focus:outline-none"
-        >
-          <option value="High">High</option>
-          <option value="Medium">Medium</option>
-          <option value="Low">Low</option>
-        </select>
-
-        <button 
-          type="submit"
-          disabled={creating}
-          className="flex items-center gap-1.5 px-4 py-2 bg-blue-600 hover:opacity-90 disabled:opacity-50 text-white rounded-lg text-xs font-semibold shrink-0"
-        >
-          {creating ? <Loader2 className="animate-spin h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
-          Add Task
-        </button>
-      </form>
-
-      {/* Error state */}
-      {error && (
-        <div className="p-3 text-xs bg-rose-500/10 border border-rose-500/20 text-rose-500 rounded-lg font-semibold">
-          {error}
-        </div>
-      )}
-
-      {/* Checklist list */}
-      <div className="bg-zinc-950/40 border border-border/40 rounded-xl overflow-hidden">
-        {loading ? (
-          <div className="flex items-center justify-center p-12">
-            <Loader2 className="animate-spin h-6 w-6 text-blue-500" />
-          </div>
-        ) : tasks.length === 0 ? (
-          <div className="p-12 text-center text-zinc-500 text-xs font-medium">No tasks found. Create one above!</div>
-        ) : (
-          <div className="divide-y divide-zinc-900/40">
-            {tasks.map((task) => (
-              <div 
-                key={task.id} 
-                className={`p-4 flex items-center justify-between gap-4 hover:bg-zinc-900/20 transition-colors ${
-                  task.status === "done" ? "opacity-60" : ""
-                }`}
-              >
-                <div className="flex items-center gap-3">
-                  <input 
-                    type="checkbox" 
-                    checked={task.status === "done"}
-                    onChange={() => handleToggleTask(task.id, task.status)}
-                    className="size-4 rounded border-zinc-800 bg-zinc-900 text-blue-500 focus:ring-0 cursor-pointer"
-                  />
-                  <div>
-                    <p className={`text-xs font-semibold text-white ${task.status === "done" ? "line-through text-zinc-500" : ""}`}>
-                      {task.title}
-                    </p>
-                    <div className="flex items-center gap-2 mt-1">
-                      <span className="text-[10px] text-zinc-500 bg-zinc-900 border border-zinc-850 px-1.5 py-0.5 rounded font-bold">{task.company}</span>
-                      <span className="text-[10px] text-zinc-500 font-medium">{task.due}</span>
-                    </div>
-                  </div>
+    <>
+      <PageHeader title="Tasks" subtitle="Follow-ups for your team, ordered by due date." />
+      <Card>
+        <ErrorNote message={action.error} />
+        {!data ? <Loading error={error} /> : data.length === 0 ? <Empty>No tasks.</Empty> : (
+          <ul className="divide-y divide-border">
+            {data.slice(0, PAGE).map((task) => (
+              <li key={task.id} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
+                <div>
+                  <p className={task.status === "done" ? "text-muted-foreground line-through" : "font-medium"}>{task.title}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {[nameOf(companies, task.company_id), nameOf(members, task.assignee_id), task.due && `due ${day(task.due)}`].filter(Boolean).join(" · ")}
+                  </p>
                 </div>
-
-                <div className="flex items-center gap-3">
-                  <span className={`text-[9px] font-bold px-2 py-0.5 rounded border ${
-                    task.priority === "High" ? "bg-rose-500/10 text-rose-400 border-rose-500/20" :
-                    task.priority === "Medium" ? "bg-blue-500/10 text-blue-400 border-blue-500/20" :
-                    "bg-zinc-800 text-zinc-400 border-zinc-700"
-                  }`}>{task.priority}</span>
-                  
-                  <button 
-                    onClick={() => handleDeleteTask(task.id)}
-                    className="text-zinc-600 hover:text-rose-500 transition-colors p-1"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
+                <div className="flex items-center gap-2">
+                  <Badge tone={task.priority === "High" ? "warn" : "neutral"}>{task.priority}</Badge>
+                  <Select aria-label={`Status of ${task.title}`} value={task.status} disabled={!canWrite} className="w-36"
+                    onChange={(e) => write(() => api(`/tasks/${task.id}`, "PATCH", { status: e.target.value, version: task.version }))}>
+                    <option value="todo">To do</option><option value="in_progress">In progress</option><option value="done">Done</option>
+                  </Select>
+                  {canWrite && <Button variant="danger" onClick={() => {
+                    if (window.confirm(`Delete the task "${task.title}"?`)) write(() => api(`/tasks/${task.id}`, "DELETE"));
+                  }}>Delete</Button>}
                 </div>
-              </div>
+              </li>
             ))}
-          </div>
+          </ul>
         )}
-      </div>
-
-    </div>
+        {data && (page > 0 || data.length > PAGE) && <Pager label="tasks" page={page} more={data.length > PAGE} onChange={setPage} />}
+      </Card>
+      {canWrite && (
+        <Card title="New task" className="max-w-2xl">
+          <Form submit="Create task" onSubmit={async (v) => { await api("/tasks", "POST", v); reload(); }}>
+            <Field label="Title"><Input name="title" required maxLength={300} /></Field>
+            <div className="grid gap-3 sm:grid-cols-4">
+              <Field label="Company"><Select name="company_id"><option value="">None</option>{companies?.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select></Field>
+              <Field label="Owner"><Select name="assignee_id"><option value="">Nobody</option>{members?.map((m) => <option key={m.id} value={m.id}>{m.full_name}</option>)}</Select></Field>
+              <Field label="Priority"><Select name="priority" defaultValue="Medium"><option>Low</option><option>Medium</option><option>High</option></Select></Field>
+              <Field label="Due"><Input name="due" type="date" /></Field>
+            </div>
+          </Form>
+        </Card>
+      )}
+    </>
   );
 }

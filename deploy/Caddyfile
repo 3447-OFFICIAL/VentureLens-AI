@@ -1,0 +1,10 @@
+# HTTPS with automatic certificates. DOMAIN must point at this server, with ports 80 and 443 open.
+{$DOMAIN} {
+	encode zstd gzip
+	request_body {
+		max_size 25MB
+	}
+	header Strict-Transport-Security "max-age=31536000"
+	# Caddy replaces any X-Forwarded-For a client sends with the real address.
+	reverse_proxy web:3000
+}

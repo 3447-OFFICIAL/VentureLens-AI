@@ -1,40 +1,65 @@
-import logging
+"""Uploaded files: a local folder, or any S3-compatible bucket when S3_BUCKET is set.
+
+A bucket (or a shared volume) is what lets several API copies see the same files.
+"""
+
+import contextlib
 import os
-import uuid
-from typing import Optional
+import tempfile
+from functools import lru_cache
 
-import aiofiles
+from .config import settings
 
-logger = logging.getLogger(__name__)
 
-UPLOAD_STORAGE_DIR = os.path.join(os.path.dirname(__file__), "..", "..", "storage")
-os.makedirs(UPLOAD_STORAGE_DIR, exist_ok=True)
+@lru_cache
+def _s3():
+    import boto3
 
-class StorageService:
-    """
-    Storage adapter handling data room files, memos, and OCR documents.
-    Supports local filesystem persistence with S3 / Cloudflare R2 compatibility.
-    """
+    # Credentials come from the standard AWS variables or the machine's role.
+    return boto3.client("s3", endpoint_url=settings.S3_ENDPOINT_URL or None, region_name=settings.S3_REGION or None)
 
-    def __init__(self):
-        self.storage_dir = UPLOAD_STORAGE_DIR
 
-    async def save_file(self, tenant_id: str, filename: str, content: bytes) -> str:
-        tenant_dir = os.path.join(self.storage_dir, str(tenant_id))
-        os.makedirs(tenant_dir, exist_ok=True)
+def _local(key: str) -> str:
+    # Files stored before keys were introduced kept the folder in their path.
+    return key if os.path.isabs(key) or key.startswith(settings.STORAGE_DIR + os.sep) else os.path.join(
+        settings.STORAGE_DIR, key)
 
-        file_id = f"{uuid.uuid4()}_{filename}"
-        destination = os.path.join(tenant_dir, file_id)
 
-        async with aiofiles.open(destination, "wb") as f:
-            await f.write(content)
+def put(key: str, content: bytes) -> None:
+    if settings.S3_BUCKET:
+        _s3().put_object(Bucket=settings.S3_BUCKET, Key=key, Body=content, ServerSideEncryption="AES256")
+        return
+    path = _local(key)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "wb") as handle:
+        handle.write(content)
 
-        return destination
 
-    async def get_file_bytes(self, file_path: str) -> Optional[bytes]:
-        if not os.path.exists(file_path):
-            return None
-        async with aiofiles.open(file_path, "rb") as f:
-            return await f.read()
+def get(key: str) -> bytes | None:
+    if settings.S3_BUCKET:
+        from botocore.exceptions import ClientError
 
-storage_service = StorageService()
+        try:
+            return _s3().get_object(Bucket=settings.S3_BUCKET, Key=key)["Body"].read()
+        except ClientError as error:
+            if error.response["Error"]["Code"] == "NoSuchKey":
+                return None
+            raise
+    try:
+        with open(_local(key), "rb") as handle:
+            return handle.read()
+    except FileNotFoundError:
+        return None
+
+
+@contextlib.contextmanager
+def local_copy(key: str):
+    """A file path for libraries that need one."""
+    if not settings.S3_BUCKET:
+        yield _local(key)
+        return
+    content = get(key)
+    with tempfile.NamedTemporaryFile(suffix=os.path.splitext(key)[1]) as handle:
+        handle.write(content or b"")
+        handle.flush()
+        yield handle.name

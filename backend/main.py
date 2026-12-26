@@ -1,64 +1,101 @@
-from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
+import asyncio
+import contextlib
+import logging
+import secrets
 
-from app.api.v1.api import api_router
-from app.core.exceptions import VentureLensException, global_exception_handler, generic_exception_handler
-from app.core.middleware import IdempotencyMiddleware
-from app.core.database import engine, AsyncSessionLocal
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse, PlainTextResponse
+from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm.exc import StaleDataError
+
+from app.core.config import settings
+from app.core.database import SessionLocal, engine
+from app.core.observability import BodyLimit, RequestContext, configure_logging, render_metrics
+from app.engine.jobs import worker
 from app.models import Base
-from app.core.seed import seed_db
+from app.routers import auth, companies, firm, integrations, portfolio, sso, workflow
 
-from slowapi import Limiter, _rate_limit_exceeded_handler
-from slowapi.util import get_remote_address
-from slowapi.errors import RateLimitExceeded
-from slowapi.middleware import SlowAPIMiddleware
+VERSION = "1.0.0"
+configure_logging()
+logger = logging.getLogger("venturelens")
 
-limiter = Limiter(key_func=get_remote_address, default_limits=["100/minute"])
+
+@contextlib.asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Postgres is migrated with Alembic. The SQLite dev database is simply created.
+    if engine.dialect.name == "sqlite":
+        async with engine.begin() as connection:
+            await connection.run_sync(Base.metadata.create_all)
+    if settings.OIDC_ISSUER and not settings.sso_enabled:
+        logger.warning("Single sign-on is off: set the OIDC client id and secret, and ALLOW_SIGNUP=false")
+    if settings.SEED_DEMO:
+        from app.seed import seed_demo
+
+        await seed_demo()
+    task = asyncio.create_task(worker()) if settings.RUN_WORKER else None
+    yield
+    if task:
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
+
 
 app = FastAPI(
-    title="VentureLens AI API",
-    description="Enterprise OS for VC Firms",
-    version="0.1.0",
+    title="VentureLens AI API", version=VERSION, lifespan=lifespan,
+    docs_url=None if settings.is_production else "/api/docs",
+    redoc_url=None,
+    openapi_url=None if settings.is_production else "/api/openapi.json",
 )
+# Added first, so it sits inside RequestContext and refusals are still logged. The extra
+# megabyte is for multipart framing around the largest allowed file.
+app.add_middleware(BodyLimit, max_bytes=(settings.MAX_UPLOAD_MB + 1) * 1024 * 1024)
+app.add_middleware(RequestContext)
 
-@app.on_event("startup")
-async def startup_event():
-    async with engine.begin() as conn:
-        # Automatically create database tables on startup
-        await conn.run_sync(Base.metadata.create_all)
-    
-    async with AsyncSessionLocal() as session:
-        # Seed default database data for client presentation
-        await seed_db(session)
+for module in (auth, sso, firm, companies, workflow, portfolio, integrations):
+    app.include_router(module.router, prefix="/api/v1")
 
 
-
-# Exception Handlers
-app.add_exception_handler(VentureLensException, global_exception_handler)
-app.add_exception_handler(Exception, generic_exception_handler)
-app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
-
-# Middleware
-app.state.limiter = limiter
-app.add_middleware(SlowAPIMiddleware)
-app.add_middleware(IdempotencyMiddleware)
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=[
-        "http://localhost:3000",
-        "http://127.0.0.1:3000",
-        "http://localhost:3001",
-        "http://127.0.0.1:3001"
-    ],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+@app.exception_handler(StaleDataError)
+async def stale_write(request: Request, error: StaleDataError):
+    return JSONResponse({"detail": "Someone else changed this. Reload and try again."}, status_code=409)
 
 
-# Main v1 Router
-app.include_router(api_router, prefix="/api/v1")
+@app.exception_handler(IntegrityError)
+async def conflicting_write(request: Request, error: IntegrityError):
+    # Two requests passed the same check at once; the database let only one through.
+    logger.warning("Write refused by a database constraint", exc_info=error)
+    return JSONResponse({"detail": "That already exists or has just changed. Reload and try again."}, status_code=409)
+
+
+@app.exception_handler(Exception)
+async def unexpected(request: Request, error: Exception):
+    request_id = getattr(request.state, "request_id", None)
+    logger.error("Unhandled error", exc_info=error, extra={"fields": {"request_id": request_id}})
+    # Nothing about the failure leaves the server; the id links this reply to the log line.
+    return JSONResponse({"detail": "Something went wrong.", "request_id": request_id}, status_code=500)
+
 
 @app.get("/api/health")
-def health_check():
-    return {"status": "ok", "version": "0.1.0"}
+async def live():
+    return {"status": "ok", "version": VERSION}
+
+
+@app.get("/api/ready")
+async def ready():
+    try:
+        async with SessionLocal() as db:
+            await db.execute(text("SELECT 1"))
+    except Exception:
+        logger.exception("Readiness check failed")
+        raise HTTPException(503, "Database unavailable") from None
+    return {"status": "ready"}
+
+
+@app.get("/api/metrics", include_in_schema=False)
+async def metrics(request: Request):
+    expected = settings.METRICS_TOKEN
+    supplied = request.headers.get("authorization", "")
+    if not expected or not secrets.compare_digest(supplied, f"Bearer {expected}"):
+        raise HTTPException(404)
+    return PlainTextResponse(render_metrics())

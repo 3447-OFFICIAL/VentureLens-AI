@@ -60,15 +60,6 @@ module "rds" {
   vpc_security_group_ids = [module.vpc.default_security_group_id]
 }
 
-resource "aws_elasticache_cluster" "redis" {
-  cluster_id           = "venturelens-redis-${var.environment}"
-  engine               = "redis"
-  node_type            = "cache.t4g.medium"
-  num_cache_nodes      = 1
-  parameter_group_name = "default.redis7"
-  port                 = 6379
-}
-
 resource "aws_s3_bucket" "frontend" {
   bucket = "venturelens-app-${var.environment}"
 }

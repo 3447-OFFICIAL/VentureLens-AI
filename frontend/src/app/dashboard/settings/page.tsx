@@ -1,194 +1,240 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
-import { 
-  Settings, User, Building2, Key, Shield, Save, Loader2 
-} from "lucide-react";
-import { api } from "@/lib/api";
+import { useState } from "react";
+import { useMe } from "@/components/me";
+import { Button, Card, ErrorNote, Field, Form, Input, Loading, PageHeader, Select, useAction } from "@/components/ui";
+import { api, useData } from "@/lib/api";
+import type { Member } from "@/lib/types";
 
-export default function SettingsModule() {
-  const [activeTab, setActiveTab] = useState("profile");
-  const [saving, setSaving] = useState(false);
-  const [profile, setProfile] = useState({ email: "arjun@venturelens.ai", name: "Arjun Mehta" });
-  
-  useEffect(() => {
-    async function loadProfile() {
-      try {
-        const data = await api.get<{ email: string; id: string }>("/auth/me");
-        if (data?.email) {
-          setProfile({ email: data.email, name: data.email.split("@")[0].toUpperCase() });
-        }
-      } catch (err) {
-        console.error("Failed to load user profile in settings", err);
-      }
-    }
-    loadProfile();
-  }, []);
+type Thesis = { sectors: string[]; stages: string[]; min_check: number | null; max_check: number | null; quorum: number };
+type Entry = { seq: number; at: string; actor: string; action: string; resource: string };
+const rank = (role: string) => ["viewer", "member", "admin", "owner"].indexOf(role);
+const list = (value = "") => value.split(",").map((s) => s.trim()).filter(Boolean);
 
-  const handleSave = (e: React.FormEvent) => {
-    e.preventDefault();
-    setSaving(true);
-    setTimeout(() => setSaving(false), 1500);
-  };
+function Security() {
+  const { data, error, reload } = useData<{ require_mfa: boolean }>("/firm/security");
+  const action = useAction();
+  return (
+    <Card title="Security">
+      <ErrorNote message={action.error} />
+      {!data ? <Loading error={error} /> : (
+        <label className="flex items-start gap-2 text-sm">
+          <input type="checkbox" className="mt-1" checked={data.require_mfa} disabled={action.busy} onChange={async (e) => {
+            const require_mfa = e.target.checked;
+            await action.run(() => api("/firm/security", "PUT", { require_mfa }));
+            reload();
+          }} />
+          <span>Require two-factor sign-in for everyone signing in with a password
+            <span className="block text-xs text-muted-foreground">With single sign-on, set this rule at your provider.</span></span>
+        </label>
+      )}
+    </Card>
+  );
+}
+
+type Token = { id: string; name: string; created_by: string; last_used_at: string | null };
+
+function Tokens() {
+  const tokens = useData<Token[]>("/firm/tokens");
+  const action = useAction();
+  const [created, setCreated] = useState<string>();
+  return (
+    <Card title="API tokens">
+      <p className="mb-3 text-sm text-muted-foreground">For mail rules, schedulers and other programs. A token works with member rights.</p>
+      <ErrorNote message={action.error} />
+      {!tokens.data ? <Loading error={tokens.error} /> : (
+        <ul className="divide-y divide-border text-sm">
+          {tokens.data.map((t) => (
+            <li key={t.id} className="flex items-center justify-between gap-2 py-2">
+              <span>{t.name} <span className="text-xs text-muted-foreground">
+                {t.created_by} · {t.last_used_at ? `last used ${new Date(t.last_used_at).toLocaleDateString()}` : "never used"}</span></span>
+              <Button variant="danger" onClick={async () => {
+                if (!window.confirm(`Revoke ${t.name}? Programs using it will stop working.`)) return;
+                await action.run(() => api(`/firm/tokens/${t.id}`, "DELETE"));
+                tokens.reload();
+              }}>Revoke</Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <Form submit="Create token" className="mt-4" onSubmit={async (v) => {
+        setCreated((await api<{ token: string }>("/firm/tokens", "POST", v)).token);
+        tokens.reload();
+      }}>
+        <Field label="Token name"><Input name="name" required maxLength={80} /></Field>
+      </Form>
+      {created && (
+        <div role="status" className="mt-3">
+          <Field label="New token (shown once)"><Input readOnly value={created} onFocus={(e) => e.target.select()} /></Field>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+type Connection = { provider: string; connected: boolean; last_synced_at: string | null };
+const CRM: Record<string, string> = { hubspot: "HubSpot", affinity: "Affinity" };
+
+function Integrations({ isAdmin }: { isAdmin: boolean }) {
+  const list = useData<Connection[]>("/integrations");
+  const action = useAction();
+  const [note, setNote] = useState("");
+  return (
+    <Card title="CRM import">
+      <p className="mb-3 text-sm text-muted-foreground">Adds companies your CRM has and VentureLens does not. Nothing is overwritten or sent back.</p>
+      <ErrorNote message={action.error} />
+      <p role="status" className="text-sm">{note}</p>
+      {!list.data ? <Loading error={list.error} /> : list.data.map((c) => (
+        <div key={c.provider} className="border-t border-border py-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+            <span>{CRM[c.provider]} <span className="text-xs text-muted-foreground">
+              {!c.connected ? "not connected" : c.last_synced_at ? `last imported ${new Date(c.last_synced_at).toLocaleString()}` : "connected"}</span></span>
+            {c.connected && (
+              <span className="flex gap-2">
+                <Button variant="ghost" disabled={action.busy} onClick={() => action.run(async () => {
+                  setNote("Importing…");
+                  try {
+                    const r = await api<{ created: number; skipped: number }>(`/integrations/${c.provider}/sync`, "POST");
+                    setNote(`Added ${r.created} companies from ${CRM[c.provider]}; ${r.skipped} were already here or had no name.`);
+                    list.reload();
+                  } catch (error) {
+                    setNote("");
+                    throw error;
+                  }
+                })}>Import now</Button>
+                {isAdmin && (
+                  <Button variant="danger" onClick={async () => {
+                    if (!window.confirm(`Disconnect ${CRM[c.provider]}? Its stored token is deleted. Imported companies stay.`)) return;
+                    await action.run(() => api(`/integrations/${c.provider}`, "DELETE"));
+                    list.reload();
+                  }}>Disconnect</Button>
+                )}
+              </span>
+            )}
+          </div>
+          {isAdmin && !c.connected && (
+            <Form submit={`Connect ${CRM[c.provider]}`} className="mt-2" onSubmit={async (v) => {
+              await api(`/integrations/${c.provider}`, "PUT", v);
+              list.reload();
+            }}>
+              <Field label={`${CRM[c.provider]} access token`}><Input name="token" type="password" autoComplete="off" required minLength={8} /></Field>
+            </Form>
+          )}
+        </div>
+      ))}
+    </Card>
+  );
+}
+
+const VERB: Record<string, string> = { create: "added", update: "changed", delete: "removed" };
+const noun = (resource: string) =>
+  resource === "analyses" ? "analysis" : resource.replaceAll("_", " ").replace(/ies$/, "y").replace(/s$/, "");
+
+function Audit() {
+  const { data, error } = useData<Entry[]>("/firm/audit");
+  const [result, setResult] = useState("");
+  const action = useAction();
+  return (
+    <Card title="Audit trail" actions={
+      <Button variant="ghost" onClick={() => action.run(async () => {
+        const check = await api<{ intact: boolean; entries: number; broken_at: number | null; head_hash: string }>("/firm/audit/verify");
+        setResult(check.intact ? `Intact: ${check.entries} entries. Head ${check.head_hash.slice(0, 16)}` : `Broken at entry ${check.broken_at}.`);
+      })}>Verify integrity</Button>
+    }>
+      <ErrorNote message={action.error} />
+      <p role="status" className="mb-2 text-sm">{result}</p>
+      {!data ? <Loading error={error} /> : (
+        <ul tabIndex={0} aria-label="Audit entries" className="max-h-80 divide-y divide-border overflow-y-auto text-xs">
+          {data.map((e) => <li key={e.seq} className="py-2">#{e.seq} · {new Date(e.at).toLocaleString()} · {e.actor} {VERB[e.action] ?? e.action} a {noun(e.resource)}</li>)}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
+export default function Settings() {
+  const { isAdmin, canWrite, id, role } = useMe();
+  const thesis = useData<Thesis>("/firm/thesis");
+  const members = useData<Member[]>("/firm/members");
+  const action = useAction();
+  const [link, setLink] = useState<{ note: string; url: string }>();
+  const share = (note: string, path: string) => setLink({ note, url: `${window.location.origin}${path}` });
 
   return (
-    <div className="flex flex-col h-full w-full space-y-6 text-zinc-300 font-sans">
-      
-      {/* Header */}
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-        <div>
-          <h1 className="text-2xl font-bold font-geist tracking-tight text-white flex items-center gap-2">
-            <Settings className="h-6 w-6 text-blue-500" /> Settings
-          </h1>
-          <p className="text-zinc-500 text-xs mt-1">Configure your VentureLens workspace and preferences.</p>
-        </div>
-      </div>
-
-      <div className="flex flex-col lg:flex-row gap-6 items-start">
-        {/* Left Sub-nav */}
-        <div className="w-full lg:w-60 bg-zinc-950/40 border border-border/40 p-2.5 rounded-xl space-y-1">
-          {[
-            { id: "profile", label: "User Profile", icon: User },
-            { id: "org", label: "Organization", icon: Building2 },
-            { id: "keys", label: "API Configuration", icon: Key },
-            { id: "security", label: "Security & MFA", icon: Shield }
-          ].map(tab => (
-            <button
-              key={tab.id}
-              onClick={() => setActiveTab(tab.id)}
-              className={`w-full flex items-center gap-3 px-3 py-2 text-xs font-bold rounded-lg transition-all ${
-                activeTab === tab.id 
-                  ? "bg-blue-600/10 text-blue-400 border border-blue-600/20" 
-                  : "border border-transparent hover:bg-zinc-900/40 text-zinc-400 hover:text-zinc-200"
-              }`}
-            >
-              <tab.icon className="h-4 w-4" />
-              {tab.label}
-            </button>
-          ))}
-        </div>
-
-        {/* Right Settings Pane */}
-        <div className="flex-1 bg-zinc-950/40 border border-border/40 p-6 rounded-xl w-full">
-          <form onSubmit={handleSave} className="space-y-6 max-w-xl">
-            
-            {activeTab === "profile" && (
-              <div className="space-y-4">
-                <h3 className="text-sm font-bold text-zinc-100 uppercase tracking-wider mb-2">User Profile Settings</h3>
-                
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div className="space-y-1.5">
-                    <label className="text-xs text-zinc-500 font-bold">Full Name</label>
-                    <input 
-                      type="text" 
-                      value={profile.name}
-                      onChange={(e) => setProfile({ ...profile, name: e.target.value })}
-                      className="w-full bg-zinc-900 border border-zinc-800 rounded-lg text-xs px-3 py-2 focus:outline-none focus:border-blue-500 text-white font-medium" 
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <label className="text-xs text-zinc-500 font-bold">Work Email</label>
-                    <input 
-                      type="email" 
-                      readOnly
-                      value={profile.email}
-                      className="w-full bg-zinc-900/60 border border-zinc-800/80 rounded-lg text-xs px-3 py-2 text-zinc-500 focus:outline-none font-medium cursor-not-allowed" 
-                    />
-                  </div>
-                </div>
+    <>
+      <PageHeader title="Settings" subtitle="Your fund thesis, team and audit trail." />
+      <div className="grid gap-6 xl:grid-cols-2">
+        <Card title="Fund thesis">
+          {!thesis.data ? <Loading error={thesis.error} /> : (
+            <Form submit="Save thesis" done="Thesis saved." keepValues onSubmit={async (v) => {
+              if (!isAdmin) throw new Error("Only admins can change the thesis.");
+              await api("/firm/thesis", "PUT", { ...v, sectors: list(v.sectors), stages: list(v.stages) });
+              thesis.reload();
+            }}>
+              <Field label="Sectors (comma separated)"><Input name="sectors" defaultValue={thesis.data.sectors.join(", ")} disabled={!isAdmin} /></Field>
+              <Field label="Stages (comma separated)"><Input name="stages" defaultValue={thesis.data.stages.join(", ")} disabled={!isAdmin} /></Field>
+              <div className="grid gap-3 sm:grid-cols-3">
+                <Field label="Smallest cheque"><Input name="min_check" type="number" min="0" defaultValue={thesis.data.min_check ?? ""} disabled={!isAdmin} /></Field>
+                <Field label="Largest cheque"><Input name="max_check" type="number" min="0" defaultValue={thesis.data.max_check ?? ""} disabled={!isAdmin} /></Field>
+                <Field label="IC quorum"><Input name="quorum" type="number" min="1" max="25" defaultValue={thesis.data.quorum} disabled={!isAdmin} /></Field>
               </div>
-            )}
-
-            {activeTab === "org" && (
-              <div className="space-y-4">
-                <h3 className="text-sm font-bold text-zinc-100 uppercase tracking-wider mb-2">Organization Workspace</h3>
-                
-                <div className="space-y-4">
-                  <div className="space-y-1.5">
-                    <label className="text-xs text-zinc-500 font-bold">Firm Name</label>
-                    <input 
-                      type="text" 
-                      defaultValue="VentureLens Capital" 
-                      className="w-full bg-zinc-900 border border-zinc-800 rounded-lg text-xs px-3 py-2 focus:outline-none focus:border-blue-500 text-white font-medium" 
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <label className="text-xs text-zinc-500 font-bold">Domain Restriction</label>
-                    <input 
-                      type="text" 
-                      defaultValue="venturelens.ai" 
-                      className="w-full bg-zinc-900 border border-zinc-800 rounded-lg text-xs px-3 py-2 focus:outline-none focus:border-blue-500 text-white font-medium" 
-                    />
-                  </div>
-                </div>
+            </Form>
+          )}
+        </Card>
+        <Card title="Team">
+          <ErrorNote message={action.error} />
+          {!members.data ? <Loading error={members.error} /> : (
+            <ul className="divide-y divide-border text-sm">
+              {members.data.map((m) => (
+                <li key={m.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                  <span>{m.full_name} <span className="text-xs text-muted-foreground">{m.email} · {m.role}</span></span>
+                  {isAdmin && rank(m.role) < rank(role) && m.id !== id && (
+                    <span className="flex flex-wrap justify-end gap-2">
+                      <Button variant="ghost" onClick={() => action.run(async () => {
+                        const r = await api<{ path: string }>(`/firm/members/${m.id}/reset-link`, "POST");
+                        share(`Password link for ${m.email}`, r.path);
+                      })}>Password link</Button>
+                      <Button variant="ghost" onClick={async () => {
+                        if (!window.confirm(`Turn off two-factor sign-in for ${m.full_name}? Only do this if they lost their device.`)) return;
+                        await action.run(() => api(`/firm/members/${m.id}/mfa`, "DELETE"));
+                      }}>Reset 2FA</Button>
+                      <Button variant="danger" onClick={async () => {
+                        if (!window.confirm(`Remove ${m.full_name}?`)) return;
+                        await action.run(() => api(`/firm/members/${m.id}`, "DELETE"));
+                        members.reload();
+                      }}>Remove</Button>
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+          {isAdmin && (
+            <Form submit="Add member" className="mt-4" onSubmit={async (v) => {
+              const added = await api<{ invite_path: string; emailed: boolean }>("/firm/members", "POST", v);
+              share(added.emailed ? `Invitation emailed to ${v.email}. Link` : `Send this link to ${v.email}`, added.invite_path);
+              members.reload();
+            }}>
+              <div className="grid gap-3 sm:grid-cols-3">
+                <Field label="Name"><Input name="full_name" required maxLength={120} /></Field>
+                <Field label="Email"><Input name="email" type="email" required /></Field>
+                <Field label="Role"><Select name="role" defaultValue="member"><option value="viewer">Viewer</option><option value="member">Member</option><option value="admin">Admin</option></Select></Field>
               </div>
-            )}
-
-            {activeTab === "keys" && (
-              <div className="space-y-4">
-                <h3 className="text-sm font-bold text-zinc-100 uppercase tracking-wider mb-2">External API Integration Keys</h3>
-                <p className="text-zinc-500 text-[10px] leading-relaxed">Required for background data enrichment, OpenAI multi-agent analysis, and Qdrant vector store syncing.</p>
-                
-                <div className="space-y-4">
-                  <div className="space-y-1.5">
-                    <label className="text-xs text-zinc-500 font-bold">OpenAI API Key</label>
-                    <input 
-                      type="password" 
-                      placeholder="••••••••••••••••••••••••••••••••" 
-                      className="w-full bg-zinc-900 border border-zinc-800 rounded-lg text-xs px-3 py-2 focus:outline-none focus:border-blue-500 text-white font-mono" 
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <label className="text-xs text-zinc-500 font-bold">Qdrant Host URL</label>
-                    <input 
-                      type="text" 
-                      defaultValue="http://localhost:6333" 
-                      className="w-full bg-zinc-900 border border-zinc-800 rounded-lg text-xs px-3 py-2 focus:outline-none focus:border-blue-500 text-white font-mono" 
-                    />
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {activeTab === "security" && (
-              <div className="space-y-4">
-                <h3 className="text-sm font-bold text-zinc-100 uppercase tracking-wider mb-2">Security & Identity</h3>
-                <div className="flex items-center justify-between p-3.5 bg-zinc-900/40 border border-zinc-850 rounded-lg">
-                  <div>
-                    <p className="text-xs font-bold text-zinc-200">Two-Factor Authentication (MFA)</p>
-                    <p className="text-[10px] text-zinc-500 mt-0.5">Enforce TOTP validation at login.</p>
-                  </div>
-                  <div className="relative inline-flex items-center h-5 rounded-full w-9 bg-zinc-800 border border-zinc-700 cursor-pointer">
-                    <span className="translate-x-1 inline-block w-3.5 h-3.5 rounded-full bg-zinc-500" />
-                  </div>
-                </div>
-              </div>
-            )}
-
-            <div className="border-t border-zinc-900/60 pt-4 flex items-center justify-end">
-              <button 
-                type="submit" 
-                disabled={saving}
-                className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-lg text-xs font-bold hover:opacity-90 disabled:opacity-50 transition-opacity"
-              >
-                {saving ? (
-                  <>
-                    <Loader2 className="animate-spin h-3.5 w-3.5" />
-                    <span>Saving...</span>
-                  </>
-                ) : (
-                  <>
-                    <Save className="h-3.5 w-3.5" />
-                    <span>Save Changes</span>
-                  </>
-                )}
-              </button>
+            </Form>
+          )}
+          {link && (
+            <div role="status" className="mt-3 space-y-1">
+              <Field label={`${link.note} (shown once, works once)`}>
+                <Input readOnly value={link.url} onFocus={(e) => e.target.select()} />
+              </Field>
             </div>
-
-          </form>
-        </div>
+          )}
+        </Card>
+        {isAdmin && <Security />}
+        {canWrite && <Integrations isAdmin={isAdmin} />}
+        {isAdmin && <Tokens />}
+        {isAdmin && <Audit />}
       </div>
-
-    </div>
+    </>
   );
 }
