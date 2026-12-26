@@ -1,89 +1,84 @@
-name: VentureLens CI/CD
+name: CI
 
 on:
   push:
-    branches: [ "main" ]
+    branches: [main]
   pull_request:
-    branches: [ "main" ]
+    branches: [main]
+
+permissions:
+  contents: read
 
 jobs:
-  backend-test:
-    name: Backend Lint & Pytest
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-retries 20
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements*.txt
+      - run: sudo apt-get update && sudo apt-get install -y tesseract-ocr
+      - run: pip install -r requirements-dev.txt pip-audit
+      - run: ruff check .
+      # CVE-2026-137940 (Pillow) has no fixed release. It needs ImageMath division, which this app
+      # never calls. Remove the exception once Pillow ships a fix.
+      - run: pip-audit -r requirements.txt --ignore-vuln CVE-2026-137940
+      - name: Tests on SQLite
+        run: pytest
+      - name: Create a non-superuser role so row-level security applies
+        run: |
+          psql -c "create role app login password 'app' nosuperuser nobypassrls"
+          psql -c "create database venturelens owner app"
+        env:
+          PGHOST: localhost
+          PGUSER: postgres
+          PGPASSWORD: postgres
+      - name: Tests on Postgres
+        run: pytest
+        env:
+          TEST_DATABASE_URL: postgresql://app:app@localhost:5432/venturelens
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r ../backend/requirements.txt
+      - run: npm ci
+      - run: npm audit --omit=dev --audit-level=high
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm run e2e
+
+  images:
+    needs: [backend, frontend]
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v4
-
-    - name: Set up Python
-      uses: actions/setup-python@v5
-      with:
-        python-version: '3.11'
-        cache: 'pip'
-        cache-dependency-path: 'backend/requirements.txt'
-
-    - name: Install dependencies
-      run: |
-        python -m pip install --upgrade pip
-        pip install -r backend/requirements.txt
-        pip install ruff pytest pytest-asyncio httpx aiofiles
-
-    - name: Lint (Ruff)
-      run: |
-        cd backend
-        ruff check app
-
-    - name: Run Tests (Pytest)
-      run: |
-        cd backend
-        export PYTHONPATH=.
-        pytest tests/
-      env:
-        DATABASE_URL: sqlite+aiosqlite:///./test.db
-        SECRET_KEY: test_secret_ci_key
-
-  frontend-test:
-    name: Frontend Lint & Next.js Build
-    runs-on: ubuntu-latest
-    steps:
-    - uses: actions/checkout@v4
-
-    - name: Set up Node.js
-      uses: actions/setup-node@v4
-      with:
-        node-version: '22'
-        cache: 'npm'
-        cache-dependency-path: 'frontend/package-lock.json'
-
-    - name: Install dependencies
-      run: |
-        cd frontend
-        npm ci
-
-    - name: Lint (ESLint)
-      run: |
-        cd frontend
-        npm run lint
-
-    - name: Build (Next.js Production)
-      run: |
-        cd frontend
-        npm run build
-
-  docker-build:
-    name: Docker Container Build Verification
-    needs: [backend-test, frontend-test]
-    runs-on: ubuntu-latest
-    steps:
-    - uses: actions/checkout@v4
-
-    - name: Set up Docker Buildx
-      uses: docker/setup-buildx-action@v3
-
-    - name: Build Backend Docker Image
-      run: |
-        cd backend
-        docker build -t venturelens-api:latest .
-
-    - name: Build Frontend Docker Image
-      run: |
-        cd frontend
-        docker build -t venturelens-web:latest .
+      - uses: actions/checkout@v4
+      - run: docker build -t venturelens-api backend
+      - run: docker build -t venturelens-web frontend

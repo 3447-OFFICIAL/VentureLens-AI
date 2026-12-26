@@ -1,103 +1,99 @@
 @import "tailwindcss";
 
-@plugin "tailwindcss-animate";
-
-@custom-variant dark (&:is(.dark *));
-
+/* An investment committee's working file. Light by default, dark when the system asks. */
 :root {
-  --background: 0 0% 100%;
-  --foreground: 240 10% 3.9%;
-  --card: 0 0% 100%;
-  --card-foreground: 240 10% 3.9%;
-  --popover: 0 0% 100%;
-  --popover-foreground: 240 10% 3.9%;
-  --primary: 240 5.9% 10%;
-  --primary-foreground: 0 0% 98%;
-  --secondary: 240 4.8% 95.9%;
-  --secondary-foreground: 240 5.9% 10%;
-  --muted: 240 4.8% 95.9%;
-  --muted-foreground: 240 3.8% 46.1%;
-  --accent: 240 4.8% 95.9%;
-  --accent-foreground: 240 5.9% 10%;
-  --destructive: 0 84.2% 60.2%;
-  --destructive-foreground: 0 0% 98%;
-  --border: 240 5.9% 90%;
-  --input: 240 5.9% 90%;
-  --ring: 240 10% 3.9%;
-  --chart-1: 12 76% 61%;
-  --chart-2: 173 58% 39%;
-  --chart-3: 197 37% 24%;
-  --chart-4: 43 74% 66%;
-  --chart-5: 27 87% 67%;
-  --radius: 0.5rem;
+  color-scheme: light dark;
+  --background: #f2f4f5;
+  --foreground: #132330;
+  --card: #ffffff;
+  --primary: #0d5c66;
+  --primary-foreground: #ffffff;
+  --muted: #e8ecee;
+  --muted-foreground: #4f606c;
+  --accent: #e6ecee;
+  --border: #d5dde1;
+  --input: #b9c5cc;
+  --ring: #0d5c66;
+  --good: #146c43;
+  --warn: #8a5300;
+  --bad: #b3261e;
+  --marker: #ffe766;
+  --marker-ink: #132330;
+  --side: #132330;
+  --side-foreground: #eef2f4;
+  --side-muted: #a9bac6;
+  --side-active: #223a4d;
 }
 
-.dark {
-  /* Premium Linear/Stripe Midnight Glass Theme */
-  --background: 0 0% 4%; /* Deep charcoal #0A0A0A */
-  --foreground: 0 0% 98%;
-  --card: 0 0% 6%; /* Slightly lighter charcoal for elevation */
-  --card-foreground: 0 0% 98%;
-  --popover: 0 0% 6%;
-  --popover-foreground: 0 0% 98%;
-  --primary: 217 91% 60%; /* Vibrant neon-blue accent */
-  --primary-foreground: 0 0% 100%;
-  --secondary: 0 0% 12%;
-  --secondary-foreground: 0 0% 98%;
-  --muted: 0 0% 10%;
-  --muted-foreground: 0 0% 60%;
-  --accent: 0 0% 12%;
-  --accent-foreground: 0 0% 98%;
-  --destructive: 0 62.8% 30.6%;
-  --destructive-foreground: 0 0% 98%;
-  --border: 0 0% 14%; /* Ultra-thin subtle border */
-  --input: 0 0% 14%;
-  --ring: 217 91% 60%;
-  --chart-1: 220 70% 50%;
-  --chart-2: 160 60% 45%;
-  --chart-3: 30 80% 55%;
-  --chart-4: 280 65% 60%;
-  --chart-5: 340 75% 55%;
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #0e1a23;
+    --foreground: #e9eef1;
+    --card: #15242f;
+    --primary: #6cc5cd;
+    --primary-foreground: #08151c;
+    --muted: #1d303d;
+    --muted-foreground: #a3b4c0;
+    --accent: #1f3341;
+    --border: #2a3f4d;
+    --input: #456070;
+    --ring: #6cc5cd;
+    --good: #6fd3a0;
+    --warn: #f0bd5c;
+    --bad: #ff9b93;
+    --marker: #f2d94a;
+    --marker-ink: #132330;
+    --side: #0a141b;
+  }
 }
 
 @theme inline {
-  --color-background: hsl(var(--background));
-  --color-foreground: hsl(var(--foreground));
-  --color-card: hsl(var(--card));
-  --color-card-foreground: hsl(var(--card-foreground));
-  --color-popover: hsl(var(--popover));
-  --color-popover-foreground: hsl(var(--popover-foreground));
-  --color-primary: hsl(var(--primary));
-  --color-primary-foreground: hsl(var(--primary-foreground));
-  --color-secondary: hsl(var(--secondary));
-  --color-secondary-foreground: hsl(var(--secondary-foreground));
-  --color-muted: hsl(var(--muted));
-  --color-muted-foreground: hsl(var(--muted-foreground));
-  --color-accent: hsl(var(--accent));
-  --color-accent-foreground: hsl(var(--accent-foreground));
-  --color-destructive: hsl(var(--destructive));
-  --color-destructive-foreground: hsl(var(--destructive-foreground));
-  --color-border: hsl(var(--border));
-  --color-input: hsl(var(--input));
-  --color-ring: hsl(var(--ring));
-  --color-chart-1: hsl(var(--chart-1));
-  --color-chart-2: hsl(var(--chart-2));
-  --color-chart-3: hsl(var(--chart-3));
-  --color-chart-4: hsl(var(--chart-4));
-  --color-chart-5: hsl(var(--chart-5));
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-good: var(--good);
+  --color-warn: var(--warn);
+  --color-bad: var(--bad);
+  --color-side: var(--side);
+  --color-side-foreground: var(--side-foreground);
+  --color-side-muted: var(--side-muted);
+  --color-side-active: var(--side-active);
+  --font-sans: var(--font-plex), system-ui, sans-serif;
+  --font-serif: var(--font-source-serif), Georgia, serif;
 }
 
 @layer base {
   * {
-    @apply border-border outline-ring/50;
+    @apply border-border outline-ring;
   }
   body {
-    @apply bg-background text-foreground antialiased selection:bg-primary/20 selection:text-primary;
-    /* Force dark mode for enterprise vibe */
-    color-scheme: dark;
+    @apply bg-background text-foreground antialiased;
+  }
+  h1 {
+    font-family: var(--font-serif);
+  }
+}
+
+/* The one highlight in the product: text quoted word for word from a source. */
+.marker {
+  background: var(--marker);
+  color: var(--marker-ink);
+  padding: 0.05em 0.2em;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition: none !important;
+    animation: none !important;
   }
 }

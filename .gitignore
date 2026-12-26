@@ -35,3 +35,14 @@ Thumbs.db
 # Uploaded data room files
 backend/uploads/
 backend/storage/
+
+storage/
+
+# tests
+test-results/
+playwright-report/
+*.db
+!.env.example
+
+backend/eval/report.md
+backups/

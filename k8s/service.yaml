@@ -3,11 +3,9 @@ kind: Service
 metadata:
   name: venturelens-api-svc
   namespace: production
-  annotations:
-    service.beta.kubernetes.io/aws-load-balancer-type: "external"
-    service.beta.kubernetes.io/aws-load-balancer-scheme: "internet-facing"
 spec:
-  type: LoadBalancer
+  # Internal only. Expose the web app, not the API, through a TLS ingress.
+  type: ClusterIP
   selector:
     app: venturelens-api
   ports:

@@ -1,0 +1,8 @@
+__pycache__
+*.db
+.env*
+storage
+tests
+.pytest_cache
+.ruff_cache
+eval
