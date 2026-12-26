@@ -7,11 +7,12 @@ import io
 import json
 import logging
 import os
+import re
 import uuid
 from datetime import datetime
 from urllib.parse import quote
 
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import func, select, update
@@ -233,6 +234,38 @@ async def delete_document(document_id: uuid.UUID, context: Writer, db: DB):
     document.deleted_at = now()
     await db.execute(update(Chunk).where(Chunk.document_id == document_id).values(deleted_at=now()))
     await db.commit()
+
+
+def _overlap(left: str, right: str) -> int:
+    """Length of the text a passage repeats from the one before it."""
+    for size in range(min(len(left), len(right), 200), 9, -1):
+        if left.endswith(right[:size]):
+            return size
+    return 0
+
+
+@router.get("/chunks/{chunk_id}")
+async def quote_in_source(chunk_id: uuid.UUID, context: Auth, db: DB,
+                          quote: str = Query(min_length=1, max_length=4000)):
+    """A quoted passage with the text around it, split so the quote can be highlighted."""
+    chunk = await find(db, Chunk, chunk_id)
+    document = await find(db, Document, chunk.document_id)
+    around = {c.position: c.text for c in (await db.execute(select(Chunk).where(
+        Chunk.document_id == chunk.document_id, Chunk.page.is_not_distinct_from(chunk.page),
+        Chunk.position.in_([chunk.position - 1, chunk.position + 1])))).scalars()}
+    # The same forgiveness as verification: any run of spaces or line breaks, either case.
+    found = re.search(r"\s+".join(map(re.escape, quote.split())) or r"(?!)", chunk.text, re.IGNORECASE)
+    start, end = found.span() if found else (len(chunk.text), len(chunk.text))
+    before, after = chunk.text[:start], chunk.text[end:]
+    if previous := around.get(chunk.position - 1):
+        shared = _overlap(previous, chunk.text)
+        # Keep the repeated text in this passage, where the quote's position is known.
+        before = previous[:len(previous) - shared] + ("" if shared else "\n") + before
+    if following := around.get(chunk.position + 1):
+        shared = _overlap(chunk.text, following)
+        after += ("" if shared else "\n") + following[shared:]
+    return {"document_id": str(document.id), "filename": document.filename, "page": chunk.page,
+            "before": before, "quote": chunk.text[start:end], "after": after}
 
 
 @router.post("/search")

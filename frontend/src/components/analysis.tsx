@@ -1,5 +1,6 @@
 "use client";
 
+import { QuoteSource } from "@/components/quote-source";
 import { Badge, Button, Card } from "@/components/ui";
 import { day } from "@/lib/format";
 import type { Analysis } from "@/lib/types";
@@ -48,6 +49,7 @@ export function AnalysisView({ analysis }: { analysis: Analysis }) {
                       {claim.filename}{claim.page ? `, p. ${claim.page}` : ""} · {claim.source_type.replace("_", " ")}
                     </footer>
                   </blockquote>
+                  <QuoteSource claim={claim} />
                 </li>
               ))}
             </ul>
