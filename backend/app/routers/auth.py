@@ -1,9 +1,10 @@
 import asyncio
 import secrets
 from datetime import UTC
+from typing import Annotated
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Response
-from pydantic import BaseModel, EmailStr, Field, field_validator
+from pydantic import BaseModel, EmailStr, Field, StringConstraints, field_validator
 from sqlalchemy import select
 
 from ..core import mail, totp
@@ -24,11 +25,15 @@ def check_password(value: str) -> str:
     return value
 
 
+# Not used for passwords, whose spaces count.
+Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+
+
 class Signup(BaseModel):
     email: EmailStr
     password: str
-    full_name: str = Field(min_length=1, max_length=120)
-    firm_name: str = Field(min_length=1, max_length=120)
+    full_name: Name
+    firm_name: Name
 
     _password = field_validator("password")(check_password)
 

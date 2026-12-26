@@ -106,9 +106,18 @@ HANDLERS = {INDEX: index_document, ANALYSE: analyse_company}
 
 
 async def _claim() -> Job | None:
+    abandoned: list[Job] = []
     async with SessionLocal() as db:
-        await db.execute(update(Job).where(Job.status == "running", Job.locked_at < now() - STALE_AFTER)
-                         .values(status="queued"))
+        stale = (Job.status == "running", Job.locked_at < now() - STALE_AFTER)
+        # A job that takes its process down never reaches the error handler, so count it here.
+        dead = select(Job).where(*stale, Job.attempts >= MAX_ATTEMPTS)
+        if engine.dialect.name == "postgresql":
+            dead = dead.with_for_update(skip_locked=True)
+        for lost in (await db.execute(dead)).scalars():
+            lost.status, lost.locked_at = "failed", None
+            lost.error = "This stopped the server several times. Check the server logs."
+            abandoned.append(lost)
+        await db.execute(update(Job).where(*stale, Job.attempts < MAX_ATTEMPTS).values(status="queued"))
         statement = (select(Job).where(Job.status == "queued", Job.run_after <= now())
                      .order_by(Job.created_at).limit(1))
         if engine.dialect.name == "postgresql":
@@ -117,7 +126,10 @@ async def _claim() -> Job | None:
         if job:
             job.status, job.attempts, job.locked_at = "running", job.attempts + 1, now()
         await db.commit()
-        return job
+    for lost in abandoned:
+        if lost.kind == INDEX:
+            await _mark_document_failed(lost)
+    return job
 
 
 async def _finish(job_id: uuid.UUID, **values) -> None:

@@ -22,12 +22,16 @@ export function DataRoom({ companyId }: { companyId: string }) {
 
   async function send(input: HTMLInputElement) {
     await upload.run(async () => {
+      const refused: string[] = [];
       for (const file of input.files ?? []) {
         const body = new FormData();
         body.append("file", file);
         body.append("source_type", source.current!.value);
-        await api(`/companies/${companyId}/documents`, "POST", body);
+        // One refused file must not silently drop the ones after it.
+        await api(`/companies/${companyId}/documents`, "POST", body)
+          .catch((failure: Error) => refused.push(`${file.name}: ${failure.message}`));
       }
+      if (refused.length) throw new Error(refused.join(". "));
     });
     input.value = "";
     reload();
