@@ -1,22 +1,27 @@
 """Point-in-time company metrics, cash flows, fund performance and the dashboard."""
 
+import secrets
 import uuid
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Literal
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
+from ..core.database import bind_tenant
+from ..core.links import digest
+from ..core.security import client_ip, limiter
 from ..deps import DB, Admin, Auth, Writer, find
 from ..engine.analytics import concentration, performance
-from ..models import CashFlow, Company, Deal, DiligenceItem, Metric, Task
+from ..models import CashFlow, Company, Deal, DiligenceItem, Metric, ReportLink, Task, Tenant, now
 
 router = APIRouter(tags=["portfolio"])
 
 MetricName = Literal["arr", "monthly_burn", "cash", "gross_margin", "headcount"]
 MIN_RUNWAY_MONTHS = 9
+REPORT_LINK_DAYS = 30
 
 
 class MetricIn(BaseModel):
@@ -63,7 +68,8 @@ async def company_metrics(company_id: uuid.UUID, context: Auth, db: DB, known_at
     metrics = await metrics_as_known(db, known_at, company_id)
     values = current_values(metrics).get(company_id, {})
     return {
-        "history": [{"name": m.name, "value": m.value, "as_of": m.as_of, "recorded_at": m.created_at}
+        "history": [{"name": m.name, "value": m.value, "as_of": m.as_of, "recorded_at": m.created_at,
+                     "source": m.source}
                     for m in metrics],
         "latest": values, "runway_months": runway_months(values),
     }
@@ -75,6 +81,75 @@ async def record_metric(company_id: uuid.UUID, body: MetricIn, context: Writer, 
     db.add(Metric(company_id=company_id, **body.model_dump()))
     await db.commit()
     return body
+
+
+class LinkIn(BaseModel):
+    token: str = Field(min_length=20, max_length=100)
+
+
+class ReportIn(LinkIn):
+    as_of: date
+    values: dict[MetricName, float] = Field(min_length=1)
+
+
+async def _revoke_links(db, company_id: uuid.UUID) -> None:
+    links = (await db.execute(select(ReportLink).where(
+        ReportLink.company_id == company_id, ReportLink.revoked_at.is_(None)))).scalars()
+    for link in links:
+        link.revoked_at = now()
+
+
+@router.post("/companies/{company_id}/report-link", status_code=201)
+async def create_report_link(company_id: uuid.UUID, context: Writer, db: DB):
+    """One live link per company; a new one replaces the old."""
+    await find(db, Company, company_id)
+    await _revoke_links(db, company_id)
+    token = secrets.token_urlsafe(32)
+    expires = now() + timedelta(days=REPORT_LINK_DAYS)
+    db.add(ReportLink(tenant_id=context.tenant.id, company_id=company_id, token_hash=digest(token),
+                      expires_at=expires))
+    await db.commit()
+    return {"path": f"/report#token={token}", "expires_at": expires}
+
+
+@router.delete("/companies/{company_id}/report-link", status_code=204)
+async def revoke_report_link(company_id: uuid.UUID, context: Writer, db: DB):
+    await find(db, Company, company_id)
+    await _revoke_links(db, company_id)
+    await db.commit()
+
+
+async def _open_link(request: Request, db, token: str) -> tuple[ReportLink, Company, Tenant]:
+    """The public side. It reveals only the two names, and accepts numbers."""
+    await limiter.check(f"report:{client_ip(request)}", 60, 3600)
+    link = (await db.execute(select(ReportLink).where(ReportLink.token_hash == digest(token)))).scalar_one_or_none()
+    expires = link and (link.expires_at if link.expires_at.tzinfo else link.expires_at.replace(tzinfo=UTC))
+    company = None
+    if link and not link.revoked_at and expires > now():
+        await bind_tenant(db, link.tenant_id)
+        company = (await db.execute(select(Company).where(Company.id == link.company_id))).scalar_one_or_none()
+    if not company:
+        raise HTTPException(400, "This link is no longer valid. Ask your investor for a new one.")
+    tenant = (await db.execute(select(Tenant).where(Tenant.id == link.tenant_id))).scalar_one()
+    return link, company, tenant
+
+
+@router.post("/report/describe")
+async def describe_report(body: LinkIn, request: Request, db: DB):
+    _, company, tenant = await _open_link(request, db, body.token)
+    return {"company": company.name, "firm": tenant.name}
+
+
+@router.post("/report", status_code=204)
+async def submit_report(body: ReportIn, request: Request, db: DB):
+    _, company, _ = await _open_link(request, db, body.token)
+    if body.as_of > date.today() + timedelta(days=1):
+        raise HTTPException(422, "The date is in the future")
+    if any(not 0 <= value < 1e15 for value in body.values.values()):
+        raise HTTPException(422, "Values must be positive numbers")
+    db.add_all(Metric(company_id=company.id, name=name, value=value, as_of=body.as_of, source="company")
+               for name, value in body.values.items())
+    await db.commit()
 
 
 @router.get("/companies/{company_id}/cashflows")

@@ -1,13 +1,16 @@
+import secrets
 import time
 import uuid
-from collections import defaultdict, deque
 from datetime import UTC, datetime, timedelta
 
 import bcrypt
 import jwt
 from fastapi import HTTPException, Request
+from sqlalchemy import delete, func, select, text
 
+from ..models import RateHit
 from .config import settings
+from .database import SessionLocal, engine
 
 
 def hash_password(password: str) -> str:
@@ -25,40 +28,48 @@ def verify_password(password: str, hashed: str) -> bool:
 DUMMY_HASH = hash_password(uuid.uuid4().hex)
 
 
-def create_token(user_id: uuid.UUID, tenant_id: uuid.UUID, version: int) -> str:
+def create_token(user_id: uuid.UUID, tenant_id: uuid.UUID, version: int, sso: bool = False) -> str:
     expires = datetime.now(UTC) + timedelta(hours=settings.SESSION_HOURS)
-    claims = {"sub": str(user_id), "tid": str(tenant_id), "sv": version, "exp": expires}
+    claims = {"sub": str(user_id), "tid": str(tenant_id), "sv": version, "sso": sso, "exp": expires}
     return jwt.encode(claims, settings.SECRET_KEY, algorithm="HS256")
 
 
-def read_token(token: str) -> tuple[uuid.UUID, uuid.UUID, int] | None:
+def read_token(token: str) -> tuple[uuid.UUID, uuid.UUID, int, bool] | None:
     try:
         claims = jwt.decode(token, settings.SECRET_KEY, algorithms=["HS256"], options={"require": ["exp", "sub"]})
-        return uuid.UUID(claims["sub"]), uuid.UUID(claims["tid"]), int(claims["sv"])
+        return uuid.UUID(claims["sub"]), uuid.UUID(claims["tid"]), int(claims["sv"]), bool(claims.get("sso"))
     except (jwt.PyJWTError, KeyError, ValueError):
         return None
 
 
 class RateLimiter:
-    """Sliding window, per process. Put a shared store behind this before running several replicas."""
+    """Sliding window kept in the database, so the limit holds across every API copy.
 
-    def __init__(self):
-        self.hits: dict[str, deque] = defaultdict(deque)
+    It commits on its own connection: a request that fails still counts.
+    """
 
-    def check(self, key: str, limit: int, window: int) -> None:
-        current = time.monotonic()
-        hits = self.hits[key]
-        while hits and hits[0] <= current - window:
-            hits.popleft()
-        if len(hits) >= limit:
-            raise HTTPException(429, "Too many attempts. Try again later.", {"Retry-After": str(window)})
-        hits.append(current)
+    LONGEST_WINDOW = 3600
 
-    def reset(self, key: str | None = None) -> None:
-        if key is None:
-            self.hits.clear()
-        else:
-            self.hits.pop(key, None)
+    async def check(self, key: str, limit: int, window: int) -> None:
+        current = time.time()
+        async with SessionLocal() as db:
+            if engine.dialect.name == "postgresql":
+                await db.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 1))"), {"key": key})
+            await db.execute(delete(RateHit).where(RateHit.key == key, RateHit.at <= current - window))
+            hits = (await db.execute(select(func.count(RateHit.id)).where(RateHit.key == key))).scalar_one()
+            if hits >= limit:
+                await db.commit()
+                raise HTTPException(429, "Too many attempts. Try again later.", {"Retry-After": str(window)})
+            db.add(RateHit(key=key, at=current))
+            # Now and then, drop rows of keys that never came back.
+            if secrets.randbelow(200) == 0:
+                await db.execute(delete(RateHit).where(RateHit.at <= current - self.LONGEST_WINDOW))
+            await db.commit()
+
+    async def reset(self, key: str) -> None:
+        async with SessionLocal() as db:
+            await db.execute(delete(RateHit).where(RateHit.key == key))
+            await db.commit()
 
 
 limiter = RateLimiter()

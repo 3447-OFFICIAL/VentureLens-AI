@@ -152,6 +152,58 @@ test("an invited teammate joins and turns on two-factor sign-in", async ({ brows
   await expect(member.getByRole("heading", { name: "Overview" })).toBeVisible();
 });
 
+test("an admin creates an API token and sees the security and CRM settings", async ({ page, request }) => {
+  await page.goto("/signup");
+  await page.getByLabel("Your name").fill("Cy");
+  await page.getByLabel("Firm name").fill("Cy Capital");
+  await page.getByLabel("Work email").fill(`cy-${Date.now()}@example.com`);
+  await page.getByLabel(/Password/).fill("correct horse battery");
+  await page.getByRole("button", { name: "Create account" }).click();
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Settings" }).click();
+
+  // Requiring 2FA without having it yourself is refused.
+  await page.getByRole("checkbox", { name: /Require two-factor/ }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "your own account first" })).toBeVisible();
+
+  await page.getByLabel("Token name").fill("mail rule");
+  await page.getByRole("button", { name: "Create token" }).click();
+  const token = await page.getByLabel("New token (shown once)").inputValue();
+  // Through the web server, as an outside program would.
+  const email = "Subject: hello\r\nFrom: x@nowhere.example\r\n\r\nbody";
+  const response = await request.post("/api/v1/inbound/email", {
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "message/rfc822" },
+    data: email,
+  });
+  expect(response.status()).toBe(422); // authenticated, but no company matches
+
+  await expect(page.getByRole("button", { name: "Connect HubSpot" })).toBeVisible();
+});
+
+test("a portfolio company sends its numbers through a reporting link", async ({ page, browser }) => {
+  await page.goto("/signup");
+  await page.getByLabel("Your name").fill("Di");
+  await page.getByLabel("Firm name").fill("Di Capital");
+  await page.getByLabel("Work email").fill(`di-${Date.now()}@example.com`);
+  await page.getByLabel(/Password/).fill("correct horse battery");
+  await page.getByRole("button", { name: "Create account" }).click();
+  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+  const created = await page.request.post("/api/v1/companies", { headers: { "X-Requested-With": "e2e" }, data: { name: "Ledgerline" } });
+  const { id } = await created.json();
+  const link = await page.request.post(`/api/v1/companies/${id}/report-link`, { headers: { "X-Requested-With": "e2e" } });
+
+  const founder = await (await browser.newContext()).newPage();
+  await founder.goto((await link.json()).path);
+  await expect(founder.getByRole("heading", { name: "Ledgerline" })).toBeVisible();
+  await founder.getByLabel("As of").fill("2026-06-30");
+  await founder.getByLabel("Cash in the bank (USD)").fill("900000");
+  await founder.getByRole("button", { name: "Send numbers" }).click();
+  await expect(founder.getByText("Sent. Thank you.")).toBeVisible();
+
+  await page.goto(`/dashboard/companies/${id}`);
+  await page.getByRole("tab", { name: /Numbers/ }).or(page.getByRole("button", { name: /Numbers/ })).click();
+  await expect(page.getByText("from company")).toBeVisible();
+});
+
 function totp(secret: string, ahead: number) {
   const bits = [...secret].map((c) => "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".indexOf(c).toString(2).padStart(5, "0")).join("");
   const key = Buffer.from(bits.match(/.{8}/g)!.map((b) => parseInt(b, 2)));

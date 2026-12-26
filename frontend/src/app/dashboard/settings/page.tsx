@@ -11,6 +11,120 @@ type Entry = { seq: number; at: string; actor: string; action: string; resource:
 const rank = (role: string) => ["viewer", "member", "admin", "owner"].indexOf(role);
 const list = (value = "") => value.split(",").map((s) => s.trim()).filter(Boolean);
 
+function Security() {
+  const { data, error, reload } = useData<{ require_mfa: boolean }>("/firm/security");
+  const action = useAction();
+  return (
+    <Card title="Security">
+      <ErrorNote message={action.error} />
+      {!data ? <Loading error={error} /> : (
+        <label className="flex items-start gap-2 text-sm">
+          <input type="checkbox" className="mt-1" checked={data.require_mfa} disabled={action.busy} onChange={async (e) => {
+            const require_mfa = e.target.checked;
+            await action.run(() => api("/firm/security", "PUT", { require_mfa }));
+            reload();
+          }} />
+          <span>Require two-factor sign-in for everyone signing in with a password
+            <span className="block text-xs text-muted-foreground">With single sign-on, set this rule at your provider.</span></span>
+        </label>
+      )}
+    </Card>
+  );
+}
+
+type Token = { id: string; name: string; created_by: string; last_used_at: string | null };
+
+function Tokens() {
+  const tokens = useData<Token[]>("/firm/tokens");
+  const action = useAction();
+  const [created, setCreated] = useState<string>();
+  return (
+    <Card title="API tokens">
+      <p className="mb-3 text-sm text-muted-foreground">For mail rules, schedulers and other programs. A token works with member rights.</p>
+      <ErrorNote message={action.error} />
+      {!tokens.data ? <Loading error={tokens.error} /> : (
+        <ul className="divide-y divide-border text-sm">
+          {tokens.data.map((t) => (
+            <li key={t.id} className="flex items-center justify-between gap-2 py-2">
+              <span>{t.name} <span className="text-xs text-muted-foreground">
+                {t.created_by} · {t.last_used_at ? `last used ${new Date(t.last_used_at).toLocaleDateString()}` : "never used"}</span></span>
+              <Button variant="danger" onClick={async () => {
+                if (!window.confirm(`Revoke ${t.name}? Programs using it will stop working.`)) return;
+                await action.run(() => api(`/firm/tokens/${t.id}`, "DELETE"));
+                tokens.reload();
+              }}>Revoke</Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <Form submit="Create token" className="mt-4" onSubmit={async (v) => {
+        setCreated((await api<{ token: string }>("/firm/tokens", "POST", v)).token);
+        tokens.reload();
+      }}>
+        <Field label="Token name"><Input name="name" required maxLength={80} /></Field>
+      </Form>
+      {created && (
+        <div role="status" className="mt-3">
+          <Field label="New token (shown once)"><Input readOnly value={created} onFocus={(e) => e.target.select()} /></Field>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+type Connection = { provider: string; connected: boolean; last_synced_at: string | null };
+const CRM: Record<string, string> = { hubspot: "HubSpot", affinity: "Affinity" };
+
+function Integrations({ isAdmin }: { isAdmin: boolean }) {
+  const list = useData<Connection[]>("/integrations");
+  const action = useAction();
+  const [note, setNote] = useState("");
+  return (
+    <Card title="CRM import">
+      <p className="mb-3 text-sm text-muted-foreground">Adds companies your CRM has and VentureLens does not. Nothing is overwritten or sent back.</p>
+      <ErrorNote message={action.error} />
+      <p role="status" className="text-sm">{note}</p>
+      {!list.data ? <Loading error={list.error} /> : list.data.map((c) => (
+        <div key={c.provider} className="border-t border-border py-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+            <span>{CRM[c.provider]} <span className="text-xs text-muted-foreground">
+              {!c.connected ? "not connected" : c.last_synced_at ? `last imported ${new Date(c.last_synced_at).toLocaleString()}` : "connected"}</span></span>
+            {c.connected && (
+              <span className="flex gap-2">
+                <Button variant="ghost" disabled={action.busy} onClick={() => action.run(async () => {
+                  setNote("Importing…");
+                  try {
+                    const r = await api<{ created: number; skipped: number }>(`/integrations/${c.provider}/sync`, "POST");
+                    setNote(`Added ${r.created} companies from ${CRM[c.provider]}; ${r.skipped} were already here or had no name.`);
+                    list.reload();
+                  } catch (error) {
+                    setNote("");
+                    throw error;
+                  }
+                })}>Import now</Button>
+                {isAdmin && (
+                  <Button variant="danger" onClick={async () => {
+                    await action.run(() => api(`/integrations/${c.provider}`, "DELETE"));
+                    list.reload();
+                  }}>Disconnect</Button>
+                )}
+              </span>
+            )}
+          </div>
+          {isAdmin && !c.connected && (
+            <Form submit={`Connect ${CRM[c.provider]}`} className="mt-2" onSubmit={async (v) => {
+              await api(`/integrations/${c.provider}`, "PUT", v);
+              list.reload();
+            }}>
+              <Field label={`${CRM[c.provider]} access token`}><Input name="token" type="password" autoComplete="off" required minLength={8} /></Field>
+            </Form>
+          )}
+        </div>
+      ))}
+    </Card>
+  );
+}
+
 function Audit() {
   const { data, error } = useData<Entry[]>("/firm/audit");
   const [result, setResult] = useState("");
@@ -34,7 +148,7 @@ function Audit() {
 }
 
 export default function Settings() {
-  const { isAdmin, id, role } = useMe();
+  const { isAdmin, canWrite, id, role } = useMe();
   const thesis = useData<Thesis>("/firm/thesis");
   const members = useData<Member[]>("/firm/members");
   const action = useAction();
@@ -111,6 +225,9 @@ export default function Settings() {
             </div>
           )}
         </Card>
+        {isAdmin && <Security />}
+        {canWrite && <Integrations isAdmin={isAdmin} />}
+        {isAdmin && <Tokens />}
         {isAdmin && <Audit />}
       </div>
     </>

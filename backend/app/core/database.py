@@ -12,7 +12,7 @@ from sqlalchemy import event, false, inspect, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import Session, with_loader_criteria
 
-from ..models import AccessToken, AuditLog, Chunk, Membership, Tenant, Tenanted, User, now
+from ..models import AccessToken, ApiToken, AuditLog, Chunk, Membership, Tenant, Tenanted, User, now
 from .config import settings
 
 engine = create_async_engine(settings.database_url, pool_pre_ping=True)
@@ -22,7 +22,8 @@ SET_TENANT = text("SELECT set_config('app.tenant_id', :tenant, true)")
 CHAIN_LOCK = text("SELECT pg_advisory_xact_lock(hashtextextended(:tenant, 0))")
 GENESIS = "0" * 64
 UNAUDITED_FIELDS = {"version", "memo", "result", "password_hash", "totp_secret", "totp_last_step",
-                    "recovery_codes", "token_hash"}
+                    "recovery_codes", "token_hash", "secret", "embedding", "embedding_model", "last_used_at",
+                    "sso_subject"}
 
 
 class TenantViolation(Exception):
@@ -90,7 +91,7 @@ def _guard_and_audit(session, flush_context, instances):
                 obj.tenant_id = tenant
             if tenant is None or obj.tenant_id != tenant:
                 raise TenantViolation(f"{type(obj).__name__} does not belong to the current firm")
-        elif isinstance(obj, (Membership, Tenant, AccessToken)):
+        elif isinstance(obj, (Membership, Tenant, AccessToken, ApiToken)):
             # Unbound sessions (sign-up, seeding) create these before any firm context exists.
             if tenant is None:
                 continue
@@ -105,7 +106,11 @@ def _guard_and_audit(session, flush_context, instances):
             obj.id = uuid.uuid4()
         if action == "update" and getattr(obj, "deleted_at", None) is not None:
             action = "delete"
-        pending.append((action, obj, _changes(obj, action)))
+        changes = _changes(obj, action)
+        # Recording that a token was used is not a change anyone made.
+        if isinstance(obj, ApiToken) and action == "update" and not changes:
+            continue
+        pending.append((action, obj, changes))
     if not pending:
         return
     if session.get_bind().dialect.name == "postgresql":

@@ -9,12 +9,14 @@ import logging
 import os
 import uuid
 from datetime import datetime
+from urllib.parse import quote
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
-from fastapi.responses import FileResponse, Response, StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import func, select, update
 
+from ..core import storage
 from ..core.config import settings
 from ..core.security import limiter
 from ..deps import DB, Auth, Limit, Offset, Writer, apply_patch, find
@@ -177,14 +179,20 @@ async def upload_document(company_id: uuid.UUID, context: Writer, db: DB,
     await find(db, Company, company_id)
     if source_type not in SOURCE_TYPES:
         raise HTTPException(422, f"source_type must be one of {', '.join(SOURCE_TYPES)}")
+    content = await file.read(settings.MAX_UPLOAD_MB * 1024 * 1024 + 1)
+    document = await store_document(db, context, company_id, file.filename or "document", content, source_type)
+    await db.commit()
+    return document_out(document)
+
+
+async def store_document(db, context, company_id: uuid.UUID, name: str, content: bytes, source_type: str) -> Document:
+    """Check a file, keep it and queue indexing. The caller commits."""
     # basename: a client-chosen filename must not escape the upload folder.
-    filename = os.path.basename((file.filename or "document").replace("\\", "/"))[-200:]
+    filename = os.path.basename(name.replace("\\", "/"))[-200:]
     extension = os.path.splitext(filename)[1].lower()
     if extension not in ALLOWED_EXTENSIONS:
         raise HTTPException(415, f"Upload a {', '.join(ALLOWED_EXTENSIONS)} file")
-    limit = settings.MAX_UPLOAD_MB * 1024 * 1024
-    content = await file.read(limit + 1)
-    if len(content) > limit:
+    if len(content) > settings.MAX_UPLOAD_MB * 1024 * 1024:
         raise HTTPException(413, f"Files are limited to {settings.MAX_UPLOAD_MB} MB")
     if extension == ".pdf" and not content.startswith(b"%PDF"):
         raise HTTPException(415, "That file is not a PDF")
@@ -196,29 +204,23 @@ async def upload_document(company_id: uuid.UUID, context: Writer, db: DB,
         raise HTTPException(409, "This file is already in the data room")
 
     document_id = uuid.uuid4()
-    folder = os.path.join(settings.STORAGE_DIR, str(context.tenant.id))
-    path = os.path.join(folder, f"{document_id}{extension}")
-
-    def store():
-        os.makedirs(folder, exist_ok=True)
-        with open(path, "wb") as handle:
-            handle.write(content)
-
-    await asyncio.to_thread(store)
-    document = Document(id=document_id, company_id=company_id, filename=filename, path=path, sha256=digest,
+    key = f"{context.tenant.id}/{document_id}{extension}"
+    await asyncio.to_thread(storage.put, key, content)
+    document = Document(id=document_id, company_id=company_id, filename=filename, path=key, sha256=digest,
                         source_type=source_type, size=len(content))
     db.add(document)
     enqueue(db, context.tenant.id, context.user.id, INDEX, {"document_id": str(document_id)})
-    await db.commit()
-    return document_out(document)
+    return document
 
 
 @router.get("/documents/{document_id}/file")
 async def download_document(document_id: uuid.UUID, context: Auth, db: DB):
     document = await find(db, Document, document_id)
-    if not await asyncio.to_thread(os.path.exists, document.path):
+    content = await asyncio.to_thread(storage.get, document.path)
+    if content is None:
         raise HTTPException(410, "The stored file is missing")
-    return FileResponse(document.path, filename=document.filename, media_type="application/octet-stream")
+    return Response(content, media_type="application/octet-stream", headers={
+        "Content-Disposition": f"attachment; filename*=UTF-8''{quote(document.filename)}"})
 
 
 @router.delete("/documents/{document_id}", status_code=204)
@@ -245,7 +247,7 @@ def job_out(job: Job) -> dict:
 @router.post("/companies/{company_id}/analyses", status_code=202)
 async def start_analysis(company_id: uuid.UUID, context: Writer, db: DB):
     await find(db, Company, company_id)
-    limiter.check(f"analysis:{context.tenant.id}", settings.ANALYSES_PER_HOUR, 3600)
+    await limiter.check(f"analysis:{context.tenant.id}", settings.ANALYSES_PER_HOUR, 3600)
     job = enqueue(db, context.tenant.id, context.user.id, ANALYSE, {"company_id": str(company_id)})
     await db.commit()
     return job_out(job)
@@ -294,7 +296,7 @@ async def copilot(body: Question, context: Auth, db: DB):
     """Answer from the data room as Server-Sent Events: sources, then text pieces."""
     if body.company_id:
         await find(db, Company, body.company_id)
-    limiter.check(f"copilot:{context.user.id}", 60, 3600)
+    await limiter.check(f"copilot:{context.user.id}", 60, 3600)
     docs = await search(db, body.company_id, body.query, limit=6)
 
     async def stream():

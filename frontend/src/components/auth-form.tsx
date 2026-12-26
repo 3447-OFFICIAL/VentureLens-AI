@@ -2,17 +2,25 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { Field, Form, Input } from "@/components/ui";
+import { ErrorNote, Field, Form, Input } from "@/components/ui";
 import { api, useData } from "@/lib/api";
 
-export function AuthForm({ mode }: { mode: "login" | "signup" }) {
+export function AuthForm({ mode, notice }: { mode: "login" | "signup"; notice?: string }) {
   const signup = mode === "signup";
   const [needsCode, setNeedsCode] = useState(false);
-  const { data: config } = useData<{ email: boolean }>("/auth/config");
+  const { data: config } = useData<{ email: boolean; sso: string | null }>("/auth/config");
 
   return (
     <main className="mx-auto flex min-h-screen w-full max-w-sm flex-col justify-center p-6">
       <h1 className="mb-6 text-2xl font-semibold">{signup ? "Create your firm" : "Sign in to VentureLens"}</h1>
+      <ErrorNote message={notice} />
+      {!signup && config?.sso && (
+        // A plain link: the browser must follow the redirect to the provider itself.
+        // eslint-disable-next-line @next/next/no-html-link-for-pages
+        <a href="/api/v1/auth/sso/start" className="mt-3 mb-4 rounded-md border border-border px-3 py-2 text-center text-sm font-medium hover:bg-accent">
+          Continue with {config.sso}
+        </a>
+      )}
       {/* Returning early keeps what was typed, ready for the second step. */}
       <Form submit={signup ? "Create account" : "Sign in"} keepValues onSubmit={async (v) => {
         try {

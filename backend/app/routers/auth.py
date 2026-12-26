@@ -65,8 +65,8 @@ class Code(BaseModel):
     code: str = Field(min_length=6, max_length=20)
 
 
-def start_session(response: Response, user: User, tenant_id) -> dict:
-    token = create_token(user.id, tenant_id, user.session_version)
+def start_session(response: Response, user: User, tenant_id, sso: bool = False) -> dict:
+    token = create_token(user.id, tenant_id, user.session_version, sso)
     response.set_cookie(COOKIE, token, httponly=True, secure=settings.cookie_secure, samesite="strict",
                         max_age=settings.SESSION_HOURS * 3600, path="/")
     return {"access_token": token, "token_type": "bearer"}
@@ -86,8 +86,8 @@ def use_second_factor(user: User, code: str) -> bool:
     return False
 
 
-def confirm_password(user: User, password: str) -> None:
-    limiter.check(f"confirm:{user.id}", 10, 900)
+async def confirm_password(user: User, password: str) -> None:
+    await limiter.check(f"confirm:{user.id}", 10, 900)
     # 403, not 401: the session is fine, only this confirmation failed.
     if not verify_password(password, user.password_hash):
         raise HTTPException(403, "That password is not correct")
@@ -95,14 +95,15 @@ def confirm_password(user: User, password: str) -> None:
 
 @router.get("/config")
 async def config():
-    return {"signup": settings.ALLOW_SIGNUP, "email": bool(settings.SMTP_HOST)}
+    return {"signup": settings.ALLOW_SIGNUP, "email": bool(settings.SMTP_HOST),
+            "sso": settings.OIDC_NAME if settings.sso_enabled else None}
 
 
 @router.post("/signup", status_code=201)
 async def signup(body: Signup, request: Request, response: Response, db: DB):
     if not settings.ALLOW_SIGNUP:
         raise HTTPException(403, "Sign-up is closed. Ask your firm's admin for an account.")
-    limiter.check(f"signup:{client_ip(request)}", 10, 3600)
+    await limiter.check(f"signup:{client_ip(request)}", 10, 3600)
     email = body.email.lower()
     if (await db.execute(select(User.id).where(User.email == email))).first():
         raise HTTPException(409, "That email already has an account")
@@ -119,7 +120,7 @@ async def signup(body: Signup, request: Request, response: Response, db: DB):
 async def login(body: Login, request: Request, response: Response, db: DB):
     email = body.email.lower()
     key = f"login:{client_ip(request)}:{email}"
-    limiter.check(key, 5, 900)
+    await limiter.check(key, 5, 900)
     user = (await db.execute(select(User).where(User.email == email).with_for_update())).scalar_one_or_none()
     stored = user.password_hash if user and user.password_hash != NO_PASSWORD else DUMMY_HASH
     valid = verify_password(body.password, stored)
@@ -132,14 +133,14 @@ async def login(body: Login, request: Request, response: Response, db: DB):
         raise HTTPException(401, "Incorrect email or password")
     if user.totp_enabled:
         if not body.code:
-            limiter.reset(key)
+            await limiter.reset(key)
             raise HTTPException(401, "mfa_required")
         # Per account as well, so guessing codes from many addresses is also limited.
-        limiter.check(f"mfa:{user.id}", 10, 900)
+        await limiter.check(f"mfa:{user.id}", 10, 900)
         if not use_second_factor(user, body.code):
             raise HTTPException(401, "That code is not correct")
         await db.commit()
-    limiter.reset(key)
+    await limiter.reset(key)
     return start_session(response, user, membership.tenant_id)
 
 
@@ -151,7 +152,7 @@ async def logout(response: Response):
 @router.post("/accept", status_code=204)
 async def accept(body: Accept, request: Request, db: DB):
     """Set a password from an invite or reset link."""
-    limiter.check(f"accept:{client_ip(request)}", 20, 3600)
+    await limiter.check(f"accept:{client_ip(request)}", 20, 3600)
     link = (await db.execute(select(AccessToken).where(AccessToken.token_hash == digest(body.token))
                              .with_for_update())).scalar_one_or_none()
     expires = link and (link.expires_at if link.expires_at.tzinfo else link.expires_at.replace(tzinfo=UTC))
@@ -183,8 +184,8 @@ async def forgot(body: Forgot, request: Request, tasks: BackgroundTasks, db: DB)
     if not settings.SMTP_HOST:
         raise HTTPException(503, "Email is not set up. Ask your firm's admin for a reset link.")
     email = body.email.lower()
-    limiter.check(f"forgot:{client_ip(request)}", 10, 3600)
-    limiter.check(f"forgot:{email}", 3, 3600)
+    await limiter.check(f"forgot:{client_ip(request)}", 10, 3600)
+    await limiter.check(f"forgot:{email}", 3, 3600)
     row = (await db.execute(select(User.id, Membership.tenant_id).join(Membership, Membership.user_id == User.id)
                             .where(User.email == email))).first()
     if row:
@@ -196,17 +197,17 @@ async def forgot(body: Forgot, request: Request, tasks: BackgroundTasks, db: DB)
 
 @router.post("/password")
 async def change_password(body: ChangePassword, context: Auth, response: Response, db: DB):
-    confirm_password(context.user, body.current_password)
+    await confirm_password(context.user, body.current_password)
     context.user.password_hash = hash_password(body.new_password)
     context.user.session_version += 1
     await db.commit()
     # Other devices are signed out; this one gets a fresh session.
-    return start_session(response, context.user, context.tenant.id)
+    return start_session(response, context.user, context.tenant.id, sso=context.via == "sso")
 
 
 @router.post("/mfa/setup")
 async def mfa_setup(body: Confirm, context: Auth, db: DB):
-    confirm_password(context.user, body.password)
+    await confirm_password(context.user, body.password)
     if context.user.totp_enabled:
         raise HTTPException(409, "Two-factor sign-in is already on")
     context.user.totp_secret = totp.new_secret()
@@ -218,7 +219,7 @@ async def mfa_setup(body: Confirm, context: Auth, db: DB):
 @router.post("/mfa/enable")
 async def mfa_enable(body: Code, context: Auth, db: DB):
     user = context.user
-    limiter.check(f"mfa:{user.id}", 10, 900)
+    await limiter.check(f"mfa:{user.id}", 10, 900)
     step = user.totp_secret and totp.matching_step(user.totp_secret, body.code.replace(" ", ""), 0)
     if not step or user.totp_enabled:
         raise HTTPException(403, "That code is not correct")
@@ -231,7 +232,9 @@ async def mfa_enable(body: Code, context: Auth, db: DB):
 
 @router.post("/mfa/disable", status_code=204)
 async def mfa_disable(body: Confirm, context: Auth, db: DB):
-    confirm_password(context.user, body.password)
+    await confirm_password(context.user, body.password)
+    if (context.tenant.settings or {}).get("require_mfa"):
+        raise HTTPException(409, "Your firm requires two-factor sign-in, so it cannot be turned off")
     context.user.totp_enabled, context.user.totp_secret, context.user.recovery_codes = False, None, []
     await db.commit()
 
@@ -242,4 +245,5 @@ async def me(context: Auth):
         "id": str(context.user.id), "email": context.user.email, "full_name": context.user.full_name,
         "role": context.role, "firm": {"id": str(context.tenant.id), "name": context.tenant.name},
         "ai_enabled": bool(settings.ANTHROPIC_API_KEY), "mfa_enabled": context.user.totp_enabled,
+        "mfa_setup_required": context.needs_mfa_setup,
     }

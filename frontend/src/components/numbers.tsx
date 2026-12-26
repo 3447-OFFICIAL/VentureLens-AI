@@ -1,13 +1,36 @@
 "use client";
 
+import { useState } from "react";
 import { useMe } from "@/components/me";
-import { Card, Empty, Field, Form, Input, Loading, Select, Stat } from "@/components/ui";
+import { Button, Card, Empty, ErrorNote, Field, Form, Input, Loading, Select, Stat, useAction } from "@/components/ui";
 import { api, useData } from "@/lib/api";
 import { day, money, multiple, percent } from "@/lib/format";
 import type { CashFlows, Metrics } from "@/lib/types";
 
 const NAMES: Record<string, string> = { arr: "ARR", monthly_burn: "Monthly burn", cash: "Cash", gross_margin: "Gross margin (%)", headcount: "Headcount" };
 const show = (name: string, value: number) => (name === "headcount" || name === "gross_margin" ? value.toLocaleString("en-US") : money(value));
+
+function ReportLink({ companyId }: { companyId: string }) {
+  const [url, setUrl] = useState("");
+  const action = useAction();
+  return (
+    <div className="mt-4 space-y-2 border-t border-border pt-4">
+      <p className="text-sm text-muted-foreground">A reporting link lets the company send its numbers without an account. It lasts 30 days.</p>
+      <ErrorNote message={action.error} />
+      <span className="flex gap-2">
+        <Button variant="ghost" disabled={action.busy} onClick={() => action.run(async () => {
+          const { path } = await api<{ path: string }>(`/companies/${companyId}/report-link`, "POST");
+          setUrl(`${window.location.origin}${path}`);
+        })}>New reporting link</Button>
+        <Button variant="danger" disabled={action.busy} onClick={() => action.run(async () => {
+          await api(`/companies/${companyId}/report-link`, "DELETE");
+          setUrl("");
+        })}>Turn off link</Button>
+      </span>
+      {url && <Field label="Send this to the company (shown once)"><Input readOnly value={url} onFocus={(e) => e.target.select()} /></Field>}
+    </div>
+  );
+}
 
 export function Numbers({ companyId }: { companyId: string }) {
   const { canWrite, isAdmin } = useMe();
@@ -29,7 +52,8 @@ export function Numbers({ companyId }: { companyId: string }) {
               {[...metrics.data.history].reverse().map((m, i) => (
                 <tr key={i} className="border-t border-border">
                   <td className="py-2">{NAMES[m.name] ?? m.name}</td><td className="tabular-nums">{show(m.name, m.value)}</td>
-                  <td>{day(m.as_of)}</td><td className="text-muted-foreground">{day(m.recorded_at)}</td>
+                  <td>{day(m.as_of)}</td>
+                  <td className="text-muted-foreground">{day(m.recorded_at)}{m.source === "company" && " · from company"}</td>
                 </tr>
               ))}
             </tbody>
@@ -44,6 +68,7 @@ export function Numbers({ companyId }: { companyId: string }) {
             </div>
           </Form>
         )}
+        {canWrite && <ReportLink companyId={companyId} />}
       </Card>
       <Card title="Our investment">
         <div className="mb-4 grid grid-cols-3 gap-2">

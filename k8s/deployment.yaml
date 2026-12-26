@@ -4,7 +4,8 @@ metadata:
   name: venturelens-api
   namespace: production
 spec:
-  # Keep at 1 until uploads move to object storage and rate limits to a shared store.
+  # Rate limits and jobs are shared through the database. Set S3_BUCKET before raising this:
+  # the volume below can be attached to one node only (remove it and the claim then).
   replicas: 1
   selector:
     matchLabels:
