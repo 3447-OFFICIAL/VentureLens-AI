@@ -160,3 +160,44 @@ async def test_a_person_can_move_between_firms(client, other):
         response = await member.post(f"{API}/auth/accept", json=fresh)
         assert response.status_code == 204, response.text
     assert (await other.get(f"{API}/firm/audit/verify")).json()["intact"] is True
+
+
+async def test_role_changes_follow_rank_take_effect_at_once_and_are_audited(client, other):
+    async def join(email, role):
+        added = (await client.post(f"{API}/firm/members", json={
+            "email": email, "full_name": email, "role": role})).json()
+        person = new_client()
+        await person.post(f"{API}/auth/accept", json={
+            "token": added["invite_path"].split("token=")[1], "password": "correct horse battery"})
+        await person.post(f"{API}/auth/login", json={"email": email, "password": "correct horse battery"})
+        return person, added["id"]
+
+    def change(who, user_id, role):
+        return who.patch(f"{API}/firm/members/{user_id}", json={"role": role})
+
+    member, member_id = await join("m@example.com", "member")
+    admin, admin_id = await join("ad@example.com", "admin")
+    owner_id = (await client.get(f"{API}/auth/me")).json()["id"]
+
+    assert (await change(member, admin_id, "viewer")).status_code == 403
+    assert (await change(admin, owner_id, "viewer")).status_code == 403  # above them
+    assert (await change(admin, admin_id, "viewer")).status_code == 403  # themselves
+    assert (await change(client, owner_id, "admin")).status_code == 403
+    assert (await change(client, member_id, "owner")).status_code == 422
+    assert (await change(other, member_id, "viewer")).status_code == 404  # another firm
+
+    assert (await change(admin, member_id, "viewer")).status_code == 204
+    assert (await member.post(f"{API}/companies", json={"name": "Acme"})).status_code == 403
+    assert (await member.get(f"{API}/auth/me")).json()["role"] == "viewer"  # same session
+
+    entry = (await client.get(f"{API}/firm/audit")).json()[0]
+    assert (entry["action"], entry["resource"]) == ("update", "memberships")
+    assert entry["changes"] == {"user_id": member_id, "role": ["member", "viewer"]}
+    assert (await client.get(f"{API}/firm/audit/verify")).json()["intact"]
+
+    # Only the owner can take the admin role away again.
+    assert (await change(admin, member_id, "admin")).status_code == 204
+    assert (await change(admin, member_id, "member")).status_code == 403
+    assert (await change(client, member_id, "member")).status_code == 204
+    await member.aclose()
+    await admin.aclose()

@@ -57,7 +57,7 @@ async def callback(request: Request, db: DB, code: str = "", state: str = ""):
                           options={"require": ["exp", "state", "nonce", "verifier"]})
     except jwt.PyJWTError:
         return _fail("expired")
-    if not code or not secrets.compare_digest(flow["state"], state):
+    if not code or not secrets.compare_digest(flow["state"].encode(), state.encode()):
         return _fail("expired")
     try:
         subject, email = await oidc.identity(code, flow["verifier"], flow["nonce"])

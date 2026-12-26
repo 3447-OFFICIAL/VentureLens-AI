@@ -2,7 +2,7 @@ import asyncio
 import uuid
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
 from sqlalchemy import select
 
 from ..core import mail
@@ -18,19 +18,37 @@ router = APIRouter(prefix="/firm", tags=["firm"])
 class Thesis(BaseModel):
     sectors: list[str] = Field(default_factory=list, max_length=30)
     stages: list[str] = Field(default_factory=list, max_length=10)
-    min_check: float | None = Field(default=None, ge=0)
-    max_check: float | None = Field(default=None, ge=0)
+    min_check: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    max_check: float | None = Field(default=None, ge=0, allow_inf_nan=False)
     quorum: int = Field(default=3, ge=1, le=25)
+
+
+class ThesisIn(Thesis):
+    # Checked on the way in only, so a range saved before this rule can still be read and fixed.
+    @model_validator(mode="after")
+    def check_range(self):
+        if self.min_check is not None and self.max_check is not None and self.min_check > self.max_check:
+            raise ValueError("The smallest cheque is larger than the largest")
+        return self
 
 
 class Security(BaseModel):
     require_mfa: bool = False
 
 
+ASSIGNABLE = "^(viewer|member|admin)$"  # a firm keeps the one owner it signed up with
+
+
+class RoleChange(BaseModel):
+    role: str = Field(pattern=ASSIGNABLE)
+
+
 class NewMember(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
     email: EmailStr
     full_name: str = Field(min_length=1, max_length=120)
-    role: str = Field(default="member", pattern="^(viewer|member|admin)$")
+    role: str = Field(default="member", pattern=ASSIGNABLE)
 
 
 @router.get("/thesis", response_model=Thesis)
@@ -39,7 +57,7 @@ async def get_thesis(context: Auth):
 
 
 @router.put("/thesis", response_model=Thesis)
-async def put_thesis(body: Thesis, context: Admin, db: DB):
+async def put_thesis(body: ThesisIn, context: Admin, db: DB):
     context.tenant.settings = (context.tenant.settings or {}) | body.model_dump()
     await db.commit()
     return body
@@ -107,6 +125,14 @@ async def _manageable(db, context, user_id: uuid.UUID) -> tuple[User, Membership
     if ROLES.index(row[1].role) >= ROLES.index(context.role):
         raise HTTPException(403, "You can only do this for members below your own role")
     return row[0], row[1]
+
+
+@router.patch("/members/{user_id}", status_code=204)
+async def change_role(user_id: uuid.UUID, body: RoleChange, context: Admin, db: DB):
+    """Takes effect on the member's next request: the role is read every time."""
+    _, membership = await _manageable(db, context, user_id)
+    membership.role = body.role
+    await db.commit()
 
 
 @router.post("/members/{user_id}/reset-link", status_code=201)

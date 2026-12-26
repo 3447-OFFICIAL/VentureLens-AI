@@ -4,6 +4,7 @@ import logging
 import secrets
 
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, PlainTextResponse
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
@@ -56,6 +57,14 @@ for module in (auth, sso, firm, companies, workflow, portfolio, integrations, in
     app.include_router(module.router, prefix="/api/v1")
 
 
+@app.exception_handler(RequestValidationError)
+async def invalid_request(request: Request, error: RequestValidationError):
+    # Say where and why, but never repeat what was sent: it may be a password, or a number
+    # such as Infinity that cannot be written back as JSON.
+    detail = [{"type": e["type"], "loc": e["loc"], "msg": e["msg"]} for e in error.errors()]
+    return JSONResponse({"detail": detail}, status_code=422)
+
+
 @app.exception_handler(StaleDataError)
 async def stale_write(request: Request, error: StaleDataError):
     return JSONResponse({"detail": "Someone else changed this. Reload and try again."}, status_code=409)
@@ -96,6 +105,6 @@ async def ready():
 async def metrics(request: Request):
     expected = settings.METRICS_TOKEN
     supplied = request.headers.get("authorization", "")
-    if not expected or not secrets.compare_digest(supplied, f"Bearer {expected}"):
+    if not expected or not secrets.compare_digest(supplied.encode(), f"Bearer {expected}".encode()):
         raise HTTPException(404)
     return PlainTextResponse(render_metrics())
