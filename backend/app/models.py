@@ -1,7 +1,22 @@
 import uuid
 from datetime import UTC, date, datetime
 
-from sqlalchemy import JSON, Boolean, Date, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint, Uuid
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    Date,
+    DateTime,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    Uuid,
+    func,
+    text,
+)
 from sqlalchemy.orm import DeclarativeBase, Mapped, declared_attr, mapped_column
 
 ROLES = ("viewer", "member", "admin", "owner")
@@ -123,6 +138,13 @@ class Job(Row, Base):
     run_after: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     locked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     error: Mapped[str | None] = mapped_column(String(300))
+    # Set for work that must not be queued twice while one is still unfinished.
+    dedupe_key: Mapped[str | None] = mapped_column(String(80))
+
+
+ACTIVE_JOB = text("status IN ('queued', 'running')")
+Index("uq_jobs_active", Job.tenant_id, Job.dedupe_key, unique=True,
+      postgresql_where=ACTIVE_JOB, sqlite_where=ACTIVE_JOB)
 
 
 class Company(Tenanted, Base):
@@ -132,6 +154,11 @@ class Company(Tenanted, Base):
     sector: Mapped[str | None] = mapped_column(String(80))
     stage: Mapped[str] = mapped_column(String(40), default="Seed")
     description: Mapped[str | None] = mapped_column(Text)
+
+
+# One live company per name in a firm, however many requests arrive at once.
+Index("uq_companies_tenant_name", Company.tenant_id, func.lower(Company.name), unique=True,
+      postgresql_where=text("deleted_at IS NULL"), sqlite_where=text("deleted_at IS NULL"))
 
 
 class Deal(Versioned, Tenanted, Base):

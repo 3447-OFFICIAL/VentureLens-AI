@@ -46,7 +46,7 @@ async def seed_demo() -> None:
             "sectors": ["Robotics", "Fintech"], "stages": ["Pre-Seed", "Seed"],
             "min_check": 250000, "max_check": 1500000, "quorum": 1})
         user = User(email=DEMO_EMAIL, full_name="Demo Partner",
-                    password_hash=hash_password(settings.DEMO_PASSWORD))
+                    password_hash=await hash_password(settings.DEMO_PASSWORD))
         db.add_all([tenant, user])
         await db.flush()
         db.add(Membership(user_id=user.id, tenant_id=tenant.id, role="owner"))

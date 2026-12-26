@@ -6,11 +6,12 @@ import secrets
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, PlainTextResponse
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm.exc import StaleDataError
 
 from app.core.config import settings
 from app.core.database import SessionLocal, engine
-from app.core.observability import RequestContext, configure_logging, render_metrics
+from app.core.observability import BodyLimit, RequestContext, configure_logging, render_metrics
 from app.engine.jobs import worker
 from app.models import Base
 from app.routers import auth, companies, firm, integrations, portfolio, sso, workflow
@@ -46,6 +47,9 @@ app = FastAPI(
     redoc_url=None,
     openapi_url=None if settings.is_production else "/api/openapi.json",
 )
+# Added first, so it sits inside RequestContext and refusals are still logged. The extra
+# megabyte is for multipart framing around the largest allowed file.
+app.add_middleware(BodyLimit, max_bytes=(settings.MAX_UPLOAD_MB + 1) * 1024 * 1024)
 app.add_middleware(RequestContext)
 
 for module in (auth, sso, firm, companies, workflow, portfolio, integrations):
@@ -55,6 +59,13 @@ for module in (auth, sso, firm, companies, workflow, portfolio, integrations):
 @app.exception_handler(StaleDataError)
 async def stale_write(request: Request, error: StaleDataError):
     return JSONResponse({"detail": "Someone else changed this. Reload and try again."}, status_code=409)
+
+
+@app.exception_handler(IntegrityError)
+async def conflicting_write(request: Request, error: IntegrityError):
+    # Two requests passed the same check at once; the database let only one through.
+    logger.warning("Write refused by a database constraint", exc_info=error)
+    return JSONResponse({"detail": "That already exists or has just changed. Reload and try again."}, status_code=409)
 
 
 @app.exception_handler(Exception)

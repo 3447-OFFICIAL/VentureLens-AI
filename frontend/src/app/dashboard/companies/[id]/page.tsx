@@ -27,7 +27,7 @@ export default function CompanyPage() {
   return (
     <>
       <PageHeader title={company.name} subtitle={[company.sector, company.stage].filter(Boolean).join(" · ")} />
-      <div role="tablist" aria-label="Company sections" className="flex gap-1 overflow-x-auto border-b border-border">
+      <div role="tablist" aria-label="Company sections" className="flex flex-wrap gap-1 border-b border-border">
         {TABS.map((name) => (
           <button key={name} type="button" role="tab" aria-selected={tab === name} onClick={() => setTab(name)}
             className={`border-b-2 px-3 py-2 text-sm whitespace-nowrap ${tab === name ? "border-primary font-medium" : "border-transparent text-muted-foreground"}`}>
@@ -52,7 +52,13 @@ export default function CompanyPage() {
             </Card>
             {canWrite && (
               <Card title="Edit">
-                <Form submit="Save changes" onSubmit={async (v) => { await api(`/companies/${id}`, "PATCH", v); reload(); }}>
+                <Form submit="Save changes" done="Saved." keepValues onSubmit={async (v) => {
+                  // Empty fields are left out by the form; send them so clearing one works.
+                  await api(`/companies/${id}`, "PATCH", { sector: null, website: null, description: null, ...v });
+                  reload();
+                }}>
+                  <Field label="Company name"><Input name="name" defaultValue={company.name} required maxLength={160} /></Field>
+                  <Field label="Website"><Input name="website" type="url" defaultValue={company.website ?? ""} maxLength={300} placeholder="https://" /></Field>
                   <Field label="Sector"><Input name="sector" defaultValue={company.sector ?? ""} maxLength={80} /></Field>
                   <Field label="Stage"><Input name="stage" defaultValue={company.stage} required maxLength={40} /></Field>
                   <Field label="Description"><TextArea name="description" defaultValue={company.description ?? ""} maxLength={4000} /></Field>

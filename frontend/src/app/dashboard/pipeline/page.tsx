@@ -20,11 +20,11 @@ export default function Pipeline() {
     <>
       <PageHeader title="Pipeline" subtitle="Move a deal by changing its stage. Closing needs committee approval." />
       <ErrorNote message={move.error} />
-      <div className="flex gap-3 overflow-x-auto pb-2">
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(13rem,1fr))] items-start gap-3">
         {STAGES.map((stage) => {
           const inStage = deals.filter((d) => d.stage === stage);
           return (
-            <section key={stage} aria-label={stage} className="w-60 shrink-0 rounded-xl border border-border p-3">
+            <section key={stage} aria-label={stage} className="min-w-0 rounded-lg border border-border p-3">
               <h2 className="mb-2 flex justify-between text-sm font-semibold">
                 {stage}<span className="text-muted-foreground">{inStage.length}</span>
               </h2>

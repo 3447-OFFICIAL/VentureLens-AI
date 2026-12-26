@@ -104,6 +104,7 @@ function Integrations({ isAdmin }: { isAdmin: boolean }) {
                 })}>Import now</Button>
                 {isAdmin && (
                   <Button variant="danger" onClick={async () => {
+                    if (!window.confirm(`Disconnect ${CRM[c.provider]}? Its stored token is deleted. Imported companies stay.`)) return;
                     await action.run(() => api(`/integrations/${c.provider}`, "DELETE"));
                     list.reload();
                   }}>Disconnect</Button>
@@ -125,6 +126,10 @@ function Integrations({ isAdmin }: { isAdmin: boolean }) {
   );
 }
 
+const VERB: Record<string, string> = { create: "added", update: "changed", delete: "removed" };
+const noun = (resource: string) =>
+  resource === "analyses" ? "analysis" : resource.replaceAll("_", " ").replace(/ies$/, "y").replace(/s$/, "");
+
 function Audit() {
   const { data, error } = useData<Entry[]>("/firm/audit");
   const [result, setResult] = useState("");
@@ -140,7 +145,7 @@ function Audit() {
       <p role="status" className="mb-2 text-sm">{result}</p>
       {!data ? <Loading error={error} /> : (
         <ul className="max-h-80 divide-y divide-border overflow-y-auto text-xs">
-          {data.map((e) => <li key={e.seq} className="py-2">#{e.seq} · {new Date(e.at).toLocaleString()} · {e.actor} · {e.action} {e.resource.replaceAll("_", " ")}</li>)}
+          {data.map((e) => <li key={e.seq} className="py-2">#{e.seq} · {new Date(e.at).toLocaleString()} · {e.actor} {VERB[e.action] ?? e.action} a {noun(e.resource)}</li>)}
         </ul>
       )}
     </Card>
@@ -161,7 +166,7 @@ export default function Settings() {
       <div className="grid gap-6 xl:grid-cols-2">
         <Card title="Fund thesis">
           {!thesis.data ? <Loading error={thesis.error} /> : (
-            <Form key={JSON.stringify(thesis.data)} submit="Save thesis" onSubmit={async (v) => {
+            <Form submit="Save thesis" done="Thesis saved." keepValues onSubmit={async (v) => {
               if (!isAdmin) throw new Error("Only admins can change the thesis.");
               await api("/firm/thesis", "PUT", { ...v, sectors: list(v.sectors), stages: list(v.stages) });
               thesis.reload();

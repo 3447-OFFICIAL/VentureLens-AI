@@ -1,3 +1,4 @@
+import asyncio
 import secrets
 import time
 import uuid
@@ -13,19 +14,29 @@ from .config import settings
 from .database import SessionLocal, engine
 
 
-def hash_password(password: str) -> str:
+# bcrypt is deliberately slow, so it runs on a thread and other requests carry on.
+async def hash_password(password: str) -> str:
+    return await asyncio.to_thread(_hash, password)
+
+
+async def verify_password(password: str, hashed: str) -> bool:
+    return await asyncio.to_thread(_verify, password, hashed)
+
+
+def _hash(password: str) -> str:
     return bcrypt.hashpw(password.encode(), bcrypt.gensalt()).decode()
 
 
-def verify_password(password: str, hashed: str) -> bool:
+def _verify(password: str, hashed: str) -> bool:
     try:
         return bcrypt.checkpw(password.encode(), hashed.encode())
     except ValueError:  # longer than bcrypt's 72 bytes, or a corrupt hash
         return False
 
 
-# Compared against when the account does not exist, so response time does not reveal it.
-DUMMY_HASH = hash_password(uuid.uuid4().hex)
+# Checked against when an address is unknown, so both cases take as long.
+DUMMY_HASH = _hash(uuid.uuid4().hex)
+
 
 
 def create_token(user_id: uuid.UUID, tenant_id: uuid.UUID, version: int, sso: bool = False) -> str:

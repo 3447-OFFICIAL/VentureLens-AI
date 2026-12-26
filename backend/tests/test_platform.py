@@ -339,3 +339,35 @@ async def test_a_company_reports_its_numbers_through_a_link(client, other):
         assert (await founder.post(f"{API}/report", json=body)).status_code == 400
         await client.delete(f"{API}/companies/{company_id}/report-link")
         assert (await founder.post(f"{API}/report", json=body | {"token": newer})).status_code == 400
+
+
+# Limits and concurrent writes
+
+
+async def test_oversized_requests_are_refused(client, monkeypatch):
+    big = b"x" * ((settings.MAX_UPLOAD_MB + 2) * 1024 * 1024)
+    assert (await client.post(f"{API}/inbound/email", content=big)).status_code == 413
+
+    async def chunks():
+        for start in range(0, len(big), 1 << 20):
+            yield big[start:start + (1 << 20)]
+
+    assert (await client.post(f"{API}/inbound/email", content=chunks())).status_code == 413
+
+
+async def test_two_requests_cannot_create_the_same_company(client):
+    results = await asyncio.gather(*(client.post(f"{API}/companies", json={"name": n})
+                                     for n in ("Acme", "acme", "ACME")))
+    assert sorted(r.status_code for r in results) == [201, 409, 409]
+    other_id = await company(client)
+    assert (await client.patch(f"{API}/companies/{other_id}", json={"name": "aCme"})).status_code == 409
+
+
+async def test_repeat_clicks_queue_one_analysis(client):
+    company_id = await company(client)
+    url = f"{API}/companies/{company_id}/analyses"
+    together = await asyncio.gather(*(client.post(url) for _ in range(4)))
+    assert [r.status_code for r in together] == [202] * 4
+    assert len({r.json()["id"] for r in together}) == 1
+    await jobs.run_pending()  # it finishes, so a new run is allowed again
+    assert (await client.post(url)).json()["id"] != together[0].json()["id"]

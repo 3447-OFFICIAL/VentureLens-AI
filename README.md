@@ -55,6 +55,12 @@ With `ANTHROPIC_API_KEY` set, this calls Claude (billed) on a synthetic data roo
 cd backend && python -m eval.run
 ```
 
+### Upgrading
+
+Migrations run when the API starts. Migration 0004 stops if a firm already has two companies with the
+same name: rename or delete one, then start again.
+The SQLite development database is not migrated, so delete it after pulling model changes.
+
 ## Optional features
 
 Each is off until its settings are in `.env` (see `.env.example`).

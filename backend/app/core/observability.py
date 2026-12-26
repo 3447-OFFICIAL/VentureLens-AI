@@ -10,6 +10,9 @@ import time
 import uuid
 from collections import Counter
 
+from fastapi import HTTPException
+from fastapi.responses import JSONResponse
+
 logger = logging.getLogger("venturelens.access")
 
 requests_total: Counter = Counter()
@@ -38,6 +41,32 @@ def configure_logging() -> None:
     root = logging.getLogger("venturelens")
     root.handlers, root.propagate = [handler], False
     root.setLevel(logging.INFO)
+
+
+class BodyLimit:
+    """Refuse oversized requests in the API itself, whatever proxy is or is not in front."""
+
+    def __init__(self, app, max_bytes: int):
+        self.app, self.max_bytes = app, max_bytes
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        too_large = HTTPException(413, "That request is too large")
+        declared = dict(scope["headers"]).get(b"content-length", b"")
+        if declared.isdigit() and int(declared) > self.max_bytes:
+            return await JSONResponse({"detail": too_large.detail}, status_code=413)(scope, receive, send)
+        seen = 0
+
+        async def counted():
+            nonlocal seen
+            message = await receive()
+            seen += len(message.get("body", b""))
+            if seen > self.max_bytes:  # a chunked body that declared no length
+                raise too_large
+            return message
+
+        await self.app(scope, counted, send)
 
 
 class RequestContext:

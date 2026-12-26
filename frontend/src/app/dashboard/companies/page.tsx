@@ -33,7 +33,7 @@ export default function Companies() {
     <>
       <PageHeader title="Companies" subtitle="Every company your firm is looking at or has backed."
         actions={<a href="/api/v1/companies/export.csv" className="text-sm underline">Export CSV</a>} />
-      <div className="grid gap-6 xl:grid-cols-[1fr_20rem]">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 xl:grid-cols-[minmax(0,1fr)_20rem]">
         <Card>
           <Input type="search" aria-label="Search companies" placeholder="Search by name" value={query} onChange={(e) => setQuery(e.target.value)} />
           {!data ? <Loading error={error} /> : data.length === 0 ? <Empty>No companies found.</Empty> : (

@@ -59,7 +59,7 @@ export function DataRoom({ companyId }: { companyId: string }) {
                 <p className="text-xs text-muted-foreground">
                   {doc.source_type.replace("_", " ")} · {Math.max(1, Math.round(doc.size / 1024))} KB · {day(doc.created_at)}
                 </p>
-                {doc.error && <p className="text-xs text-red-300">{doc.error}</p>}
+                {doc.error && <p className="text-xs text-bad">{doc.error}</p>}
               </div>
               <div className="flex items-center gap-2" aria-live="polite">
                 <Badge tone={doc.status === "indexed" ? "good" : doc.status === "failed" ? "bad" : "warn"}>{doc.status}</Badge>

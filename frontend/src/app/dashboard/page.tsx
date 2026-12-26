@@ -16,7 +16,7 @@ export default function Overview() {
   const { data, error } = useData<Dashboard>("/dashboard");
   if (!data) return <Loading error={error} />;
   const open = data.stages.filter((s) => s.stage !== "Closed" && s.stage !== "Passed");
-  const largest = Math.max(1, ...data.stages.map((s) => s.count));
+  const largest = Math.max(1, ...data.stages.map((s) => s.amount));
 
   return (
     <>
@@ -39,7 +39,7 @@ export default function Overview() {
             ))}
           </ul>
         </Card>
-        <Card title="Pipeline by stage">
+        <Card title="Pipeline value by stage">
           {data.stages.length === 0 && (
             <Empty>
               No deals yet. <Link href="/dashboard/companies" className="underline">Add a company</Link> to start.
@@ -53,7 +53,7 @@ export default function Overview() {
                   <span className="text-muted-foreground tabular-nums">{s.count} · {money(s.amount)}</span>
                 </div>
                 <div aria-hidden className="mt-1 h-1.5 rounded bg-muted">
-                  <div className="h-1.5 rounded bg-primary" style={{ width: `${(s.count / largest) * 100}%` }} />
+                  <div className="h-1.5 rounded bg-primary" style={{ width: `${(s.amount / largest) * 100}%` }} />
                 </div>
               </li>
             ))}

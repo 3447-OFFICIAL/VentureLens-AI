@@ -89,7 +89,7 @@ def use_second_factor(user: User, code: str) -> bool:
 async def confirm_password(user: User, password: str) -> None:
     await limiter.check(f"confirm:{user.id}", 10, 900)
     # 403, not 401: the session is fine, only this confirmation failed.
-    if not verify_password(password, user.password_hash):
+    if not await verify_password(password, user.password_hash):
         raise HTTPException(403, "That password is not correct")
 
 
@@ -108,7 +108,7 @@ async def signup(body: Signup, request: Request, response: Response, db: DB):
     if (await db.execute(select(User.id).where(User.email == email))).first():
         raise HTTPException(409, "That email already has an account")
     tenant = Tenant(name=body.firm_name)
-    user = User(email=email, full_name=body.full_name, password_hash=hash_password(body.password))
+    user = User(email=email, full_name=body.full_name, password_hash=await hash_password(body.password))
     db.add_all([tenant, user])
     await db.flush()
     db.add(Membership(user_id=user.id, tenant_id=tenant.id, role="owner"))
@@ -123,7 +123,7 @@ async def login(body: Login, request: Request, response: Response, db: DB):
     await limiter.check(key, 5, 900)
     user = (await db.execute(select(User).where(User.email == email).with_for_update())).scalar_one_or_none()
     stored = user.password_hash if user and user.password_hash != NO_PASSWORD else DUMMY_HASH
-    valid = verify_password(body.password, stored)
+    valid = await verify_password(body.password, stored)
     membership = None
     if user and valid:
         membership = (await db.execute(
@@ -162,7 +162,7 @@ async def accept(body: Accept, request: Request, db: DB):
         raise HTTPException(400, "This link is no longer valid. Ask your admin for a new one.")
     user = (await db.execute(select(User).where(User.id == link.user_id))).scalar_one()
     await bind_tenant(db, link.tenant_id, user.id)
-    user.password_hash = hash_password(body.password)
+    user.password_hash = await hash_password(body.password)
     user.session_version += 1
     others = (await db.execute(select(AccessToken).where(
         AccessToken.user_id == user.id, AccessToken.tenant_id == link.tenant_id,
@@ -198,7 +198,7 @@ async def forgot(body: Forgot, request: Request, tasks: BackgroundTasks, db: DB)
 @router.post("/password")
 async def change_password(body: ChangePassword, context: Auth, response: Response, db: DB):
     await confirm_password(context.user, body.current_password)
-    context.user.password_hash = hash_password(body.new_password)
+    context.user.password_hash = await hash_password(body.new_password)
     context.user.session_version += 1
     await db.commit()
     # Other devices are signed out; this one gets a fresh session.
