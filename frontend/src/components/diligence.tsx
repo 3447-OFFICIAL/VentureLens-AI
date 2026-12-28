@@ -44,7 +44,7 @@ export function Diligence({ companyId }: { companyId: string }) {
                 {members?.map((m) => <option key={m.id} value={m.id}>{m.full_name}</option>)}
               </Select>
               {canWrite && (
-                <Button variant="danger" disabled={action.busy} aria-label={`Remove ${item.title}`} onClick={async () => {
+                <Button variant="danger" className="justify-self-start" disabled={action.busy} aria-label={`Remove ${item.title}`} onClick={async () => {
                   if (!window.confirm(`Remove "${item.title}" from the checklist?`)) return;
                   await action.run(() => api(`/diligence/${item.id}`, "DELETE"));
                   reload();
