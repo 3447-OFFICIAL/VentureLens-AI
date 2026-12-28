@@ -150,3 +150,7 @@ row-level security test. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and
 - Claude, Voyage, HubSpot, Affinity and sign-on providers have been tested against stand-ins only.
 - `k8s/` and `infra/` are untested templates. They would create billable AWS resources.
 - Not certified (no SOC 2 or ISO 27001) and not penetration tested.
+
+## Licence
+
+All rights reserved. No licence is granted to use, copy, change or distribute this code.
