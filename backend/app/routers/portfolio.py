@@ -37,20 +37,22 @@ class CashFlowIn(BaseModel):
     reference: str | None = Field(default=None, max_length=80)
 
 
-async def metrics_as_known(db, known_at: datetime | None, company_id: uuid.UUID | None = None) -> list[Metric]:
+async def metrics_as_known(db, known_at: datetime | None, company_id: uuid.UUID | None = None) -> list:
     """For each company, metric and date: the newest value the firm had recorded at known_at."""
-    statement = select(Metric).order_by(Metric.created_at)
+    # Columns only: building a model object per row dominated the dashboard's time.
+    statement = select(Metric.company_id, Metric.name, Metric.as_of, Metric.value, Metric.created_at,
+                       Metric.source).order_by(Metric.created_at)
     if company_id:
         statement = statement.where(Metric.company_id == company_id)
     if known_at:
         if known_at.tzinfo:
             known_at = known_at.astimezone(UTC)
         statement = statement.where(Metric.created_at <= known_at)
-    latest = {(m.company_id, m.name, m.as_of): m for m in (await db.execute(statement)).scalars()}
+    latest = {(m.company_id, m.name, m.as_of): m for m in (await db.execute(statement)).all()}
     return sorted(latest.values(), key=lambda m: (m.as_of, m.name))
 
 
-def current_values(metrics: list[Metric]) -> dict[uuid.UUID, dict[str, float]]:
+def current_values(metrics: list) -> dict[uuid.UUID, dict[str, float]]:
     values: dict = {}
     for metric in sorted(metrics, key=lambda m: m.as_of):
         values.setdefault(metric.company_id, {})[metric.name] = metric.value
