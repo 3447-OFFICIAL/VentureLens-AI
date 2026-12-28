@@ -270,3 +270,27 @@ async def test_p08_clicking_the_checklist_many_times_at_once_adds_it_once(client
     monkeypatch.setattr(AsyncSession, "commit", slow_commit)
     await asyncio.gather(*(client.post(f"{API}/companies/{cid}/diligence/template") for _ in range(8)))
     assert len((await client.get(f"{API}/companies/{cid}/diligence")).json()) == 8
+
+
+async def import_csv(client, content: bytes):
+    return await client.post(f"{API}/companies/import", files={"file": ("c.csv", content, "text/csv")})
+
+
+@pytest.mark.parametrize("content", [
+    "name;sector\nCafé Ltd;Food\n".encode("cp1252"),
+    "name,sector\nCafé Ltd,Food\n".encode("utf-8-sig"),
+    "name\tsector\nCafé Ltd\tFood\n".encode("utf-16"),
+])
+async def test_p13_spreadsheets_saved_in_other_formats_import(client, content):
+    response = await import_csv(client, content)
+    assert response.status_code == 200, response.text
+    found = (await client.get(f"{API}/companies")).json()
+    assert [(c["name"], c["sector"]) for c in found] == [("Café Ltd", "Food")]
+
+
+async def test_p13_exporting_and_importing_again_does_not_add_apostrophes(client):
+    await client.post(f"{API}/companies", json={"name": "=Plus One"})
+    exported = (await client.get(f"{API}/companies/export.csv")).content
+    assert b"'=Plus One" in exported
+    assert (await import_csv(client, exported)).status_code == 200
+    assert [c["name"] for c in (await client.get(f"{API}/companies")).json()] == ["=Plus One"]

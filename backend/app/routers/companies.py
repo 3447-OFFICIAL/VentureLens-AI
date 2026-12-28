@@ -110,6 +110,26 @@ def safe_cell(value: str | None) -> str:
     return f"'{value}" if value.startswith(("=", "+", "-", "@", "\t", "\r")) else value
 
 
+def plain_cell(value: str) -> str:
+    """Undo safe_cell, so exporting and importing again changes nothing."""
+    return value[1:] if value.startswith("'") and safe_cell(value[1:]) == value else value
+
+
+def read_csv(raw: bytes) -> csv.DictReader:
+    """Excel saves UTF-16, UTF-8 or the Windows code page, split by commas, semicolons or tabs."""
+    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+        text = raw.decode("utf-16")
+    else:
+        try:
+            text = raw.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            text = raw.decode("cp1252")
+    if "\x00" in text:
+        raise csv.Error("not a text file")
+    header = text.split("\n", 1)[0]
+    return csv.DictReader(io.StringIO(text), delimiter=max(",;\t", key=header.count))
+
+
 @router.get("/companies/export.csv")
 async def export_companies(context: Auth, db: DB):
     rows = (await db.execute(select(Company).order_by(Company.name))).scalars().all()
@@ -127,10 +147,10 @@ async def import_companies(context: Writer, db: DB, file: UploadFile = File(...)
     if len(raw) > 2 * 1024 * 1024:
         raise HTTPException(413, "CSV imports are limited to 2 MB")
     try:
-        reader = csv.DictReader(io.StringIO(raw.decode("utf-8-sig")))
+        reader = read_csv(raw)
         rows = list(reader)
     except (UnicodeDecodeError, csv.Error):
-        raise HTTPException(415, "Save the file as a UTF-8 CSV and try again") from None
+        raise HTTPException(415, "That is not a CSV file. Save it as CSV and try again.") from None
     headers = {h.strip().lower(): h for h in reader.fieldnames or []}
     if "name" not in headers:
         raise HTTPException(422, "The first row must have a 'name' column")
@@ -140,7 +160,7 @@ async def import_companies(context: Writer, db: DB, file: UploadFile = File(...)
     known = {name.lower() for name in (await db.execute(select(Company.name))).scalars()}
     created, skipped, errors = 0, 0, []
     for line, row in enumerate(rows, 2):
-        values = {c: (row.get(headers.get(c, "")) or "").strip() for c in COLUMNS}
+        values = {c: plain_cell((row.get(headers.get(c, "")) or "").strip()) for c in COLUMNS}
         try:
             body = CompanyIn(**{k: v for k, v in values.items() if v})
         except ValidationError as error:

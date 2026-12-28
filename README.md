@@ -35,6 +35,10 @@ Point your domain at the server, set `DOMAIN` in `.env`, then:
 docker compose -f docker-compose.yml -f docker-compose.tls.yml up -d --build
 ```
 
+This setup limits sign-in attempts by each visitor's address. If you put a different proxy in
+front, have it replace `X-Forwarded-For` with the real address and set `TRUST_PROXY=true`.
+Without that, all visitors share one limit.
+
 ### Back up and restore
 
 ```bash
