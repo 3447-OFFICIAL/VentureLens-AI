@@ -21,12 +21,17 @@ from .retrieval import chunk_text, extract_pages, search
 logger = logging.getLogger("venturelens.jobs")
 
 MAX_ATTEMPTS = 3
-STALE_AFTER = timedelta(minutes=20)  # a running job older than this belonged to a dead process
+STALE_AFTER = timedelta(minutes=2)  # no heartbeat for this long: its process is gone
+HEARTBEAT_SECONDS = 20
 INDEX, ANALYSE = "index_document", "analyse_company"
 
 
 class PermanentError(Exception):
     """Retrying cannot help. The message is shown to the user."""
+
+
+class ModelUnavailable(Exception):
+    """Worth retrying. The message is shown to the user if every attempt fails."""
 
 
 def enqueue(db: AsyncSession, tenant_id: uuid.UUID, user_id: uuid.UUID, kind: str, payload: dict,
@@ -86,6 +91,11 @@ async def analyse_company(db: AsyncSession, job: Job) -> dict:
     llm = get_llm()
     state = await build_graph(evidence, llm).ainvoke({"company": company.name, "stage": company.stage})
     result = state["result"]
+    asked = [f for f in result["findings"].values() if f["retrieved"]]
+    if llm and asked and all(f["error"] for f in asked):
+        # Saving this would look like a finished analysis of a company with no evidence.
+        raise ModelUnavailable("The AI service could not complete the analysis. "
+                               "Check the API key and the server logs, then run it again.")
     # Fingerprints of exactly what the model was shown, for later reconstruction.
     result["provenance"] = {
         "documents": [{"id": str(d.id), "filename": d.filename, "sha256": d.sha256} for d in documents],
@@ -152,7 +162,7 @@ async def _mark_document_failed(job: Job) -> None:
 async def _heartbeat(job_id: uuid.UUID) -> None:
     """Keep a long job marked as alive, so another API copy does not take it over and run it twice."""
     while True:
-        await asyncio.sleep(STALE_AFTER.total_seconds() / 4)
+        await asyncio.sleep(HEARTBEAT_SECONDS)
         try:
             async with SessionLocal() as db:
                 await db.execute(update(Job).where(Job.id == job_id, Job.status == "running").values(locked_at=now()))
@@ -181,12 +191,13 @@ async def _run(job: Job) -> None:
         await _finish(job.id, status="done", error=None, payload=job.payload | result)
     except PermanentError as error:
         await _finish(job.id, status="failed", error=str(error))
-    except Exception:
+    except Exception as error:
         logger.exception("Job %s (%s) failed on attempt %s", job.id, job.kind, job.attempts)
         if job.attempts < MAX_ATTEMPTS:
             await _finish(job.id, status="queued", run_after=now() + timedelta(seconds=10 * 2 ** job.attempts))
         else:
-            await _finish(job.id, status="failed", error="This failed several times. Check the server logs.")
+            message = str(error) if isinstance(error, ModelUnavailable) else "This failed several times. Check the server logs."
+            await _finish(job.id, status="failed", error=message)
             if job.kind == INDEX:
                 await _mark_document_failed(job)
 
@@ -206,3 +217,10 @@ async def worker(poll_seconds: float = 1.0) -> None:
         except Exception:
             logger.exception("Worker loop error")
             await asyncio.sleep(5)
+
+
+def start_workers(poll_seconds: float = 1.0) -> list[asyncio.Task]:
+    """Several, so one slow analysis does not hold up every firm's uploads."""
+    # SQLite has no row locks, so two workers there could take the same job.
+    count = settings.WORKER_CONCURRENCY if engine.dialect.name == "postgresql" else 1
+    return [asyncio.create_task(worker(poll_seconds)) for _ in range(max(count, 1))]

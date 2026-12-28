@@ -1,8 +1,15 @@
 """One test per problem found in the Phase 1 audit, named by its ID."""
 
-from datetime import date
+import asyncio
+from datetime import date, timedelta
 
 import pytest
+from sqlalchemy import update
+
+from app.core.database import SessionLocal
+from app.engine import jobs
+from app.models import Job, now
+
 from .conftest import POSTGRES
 
 API = "/api/v1"
@@ -70,3 +77,73 @@ async def test_p14_gross_margin_over_100_percent_is_refused(client):
 
 async def test_p15_thesis_entries_have_a_length_limit(client):
     assert (await client.put(f"{API}/firm/thesis", json={"sectors": ["x" * 100_000]})).status_code == 422
+
+
+class Unreachable:
+    model, usage = "claude-test", {}
+
+    async def structured(self, system, prompt, schema):
+        raise RuntimeError("invalid x-api-key")
+
+    async def text(self, system, prompt):
+        raise RuntimeError("invalid x-api-key")
+
+
+async def with_document(client, name="Acme"):
+    cid = await company(client, name)
+    response = await client.post(f"{API}/companies/{cid}/documents", files={"file": (
+        "d.txt", b"Founders led the team. Revenue reached 840,000 dollars from paying customers.", "text/plain")})
+    assert response.status_code == 202
+    await jobs.run_pending()
+    return cid
+
+
+async def test_p16_a_model_that_never_answers_fails_the_job_and_saves_nothing(client, monkeypatch):
+    cid = await with_document(client)
+    monkeypatch.setattr(jobs, "get_llm", Unreachable)
+    job = (await client.post(f"{API}/companies/{cid}/analyses")).json()
+    for _ in range(jobs.MAX_ATTEMPTS):
+        await jobs.run_next()
+        async with SessionLocal() as db:
+            await db.execute(update(Job).values(run_after=now()))
+            await db.commit()
+    job = (await client.get(f"{API}/jobs/{job['id']}")).json()
+    assert job["status"] == "failed", job
+    assert "AI service" in job["error"]
+    assert (await client.get(f"{API}/analyses")).json() == []
+
+
+async def test_p17_a_job_left_by_a_crash_is_picked_up_within_minutes(client, monkeypatch):
+    await with_document(client)
+    async with SessionLocal() as db:
+        await db.execute(update(Job).values(status="running", attempts=1, locked_at=now() - timedelta(minutes=3)))
+        await db.commit()
+    assert await jobs.run_next() is True
+
+
+@pytest.mark.skipif(not POSTGRES, reason="SQLite cannot hand two workers different jobs")
+async def test_p18_a_slow_job_does_not_hold_up_the_next_one(client, monkeypatch):
+    started, release = [], asyncio.Event()
+
+    async def slow(db, job):
+        started.append(job.id)
+        await release.wait()
+        return {}
+
+    monkeypatch.setitem(jobs.HANDLERS, jobs.ANALYSE, slow)
+    for name in ("One", "Two"):
+        cid = await company(client, name)
+        await client.post(f"{API}/companies/{cid}/analyses")
+    workers = jobs.start_workers(poll_seconds=0.05)
+    try:
+        for _ in range(100):
+            if len(started) == 2:
+                break
+            await asyncio.sleep(0.05)
+        assert len(started) == 2
+    finally:
+        release.set()
+        await asyncio.sleep(0.2)
+        for task in workers:
+            task.cancel()
+        await asyncio.gather(*workers, return_exceptions=True)

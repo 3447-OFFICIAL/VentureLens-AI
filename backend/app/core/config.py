@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     MAX_UPLOAD_MB: int = 20
     ANALYSES_PER_HOUR: int = 30
     RUN_WORKER: bool = True  # run background jobs inside the API process
+    WORKER_CONCURRENCY: int = 3  # jobs at once per API process (PostgreSQL only)
     METRICS_TOKEN: str | None = None  # /metrics is off until this is set
 
     APP_URL: str = "http://localhost:3000"  # used in emailed links

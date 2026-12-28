@@ -13,7 +13,7 @@ from sqlalchemy.orm.exc import StaleDataError
 from app.core.config import settings
 from app.core.database import SessionLocal, engine
 from app.core.observability import BodyLimit, RequestContext, configure_logging, render_metrics
-from app.engine.jobs import worker
+from app.engine.jobs import start_workers
 from app.models import Base
 from app.routers import auth, companies, firm, insights, integrations, portfolio, sso, workflow
 
@@ -34,12 +34,12 @@ async def lifespan(app: FastAPI):
         from app.seed import seed_demo
 
         await seed_demo()
-    task = asyncio.create_task(worker()) if settings.RUN_WORKER else None
+    tasks = start_workers() if settings.RUN_WORKER else []
     yield
-    if task:
+    for task in tasks:
         task.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await task
+    with contextlib.suppress(asyncio.CancelledError):
+        await asyncio.gather(*tasks, return_exceptions=True)
 
 
 app = FastAPI(
