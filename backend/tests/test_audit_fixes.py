@@ -147,3 +147,30 @@ async def test_p18_a_slow_job_does_not_hold_up_the_next_one(client, monkeypatch)
         for task in workers:
             task.cancel()
         await asyncio.gather(*workers, return_exceptions=True)
+
+
+async def test_p03_error_replies_that_end_the_connection_say_so(client, monkeypatch):
+    """Or the web proxy reuses a connection the server is about to close."""
+    from app.routers import companies
+
+    async def broken(*args, **kwargs):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(companies, "search", broken)
+    response = await client.post(f"{API}/search", json={"query": "anything"})
+    assert response.status_code == 500 and response.headers.get("connection") == "close"
+    response = await client.post(f"{API}/companies", content=b"x" * (30 * 1024 * 1024),
+                                 headers={"content-type": "application/json"})
+    assert response.status_code == 413 and "connection" not in response.headers  # body was read
+
+
+async def test_p03_an_oversized_upload_with_no_declared_length_is_read_to_the_end(client):
+    sent = []
+
+    async def body():
+        for i in range(40):
+            sent.append(i)
+            yield b"x" * (1024 * 1024)
+
+    response = await client.post(f"{API}/companies", content=body(), headers={"content-type": "application/json"})
+    assert response.status_code == 413 and len(sent) == 40

@@ -49,13 +49,27 @@ class BodyLimit:
     def __init__(self, app, max_bytes: int):
         self.app, self.max_bytes = app, max_bytes
 
+    async def _discard(self, receive, message: dict, seen: int = 0) -> bool:
+        """True once the whole body has gone past. Gives up on anything absurdly large."""
+        while message.get("more_body"):
+            message = await receive()
+            seen += len(message.get("body", b""))
+            if seen > self.max_bytes * 8:
+                return False
+        return True
+
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
         too_large = HTTPException(413, "That request is too large")
         declared = dict(scope["headers"]).get(b"content-length", b"")
         if declared.isdigit() and int(declared) > self.max_bytes:
-            return await JSONResponse({"detail": too_large.detail}, status_code=413)(scope, receive, send)
+            refusal = JSONResponse({"detail": too_large.detail}, status_code=413)
+            # Read what is being sent and throw it away. Answering early and hanging up loses
+            # the reply, and breaks the proxy's next request.
+            if not await self._discard(receive, {"more_body": True}):
+                refusal.headers["connection"] = "close"
+            return await refusal(scope, receive, send)
         seen = 0
 
         async def counted():
@@ -63,6 +77,7 @@ class BodyLimit:
             message = await receive()
             seen += len(message.get("body", b""))
             if seen > self.max_bytes:  # a chunked body that declared no length
+                await self._discard(receive, message, seen)
                 raise too_large
             return message
 

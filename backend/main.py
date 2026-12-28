@@ -91,7 +91,9 @@ async def unexpected(request: Request, error: Exception):
     request_id = getattr(request.state, "request_id", None)
     logger.error("Unhandled error", exc_info=error, extra={"fields": {"request_id": request_id}})
     # Nothing about the failure leaves the server; the id links this reply to the log line.
-    return JSONResponse({"detail": "Something went wrong.", "request_id": request_id}, status_code=500)
+    # The server hangs up after a crash. Say so, or the web proxy reuses a dead connection.
+    return JSONResponse({"detail": "Something went wrong.", "request_id": request_id}, status_code=500,
+                        headers={"connection": "close"})
 
 
 @app.get("/api/health")
