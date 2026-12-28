@@ -19,6 +19,9 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, declared_attr, mapped_column
 
+# Ceilings on typed figures, so one slip cannot break totals or returns arithmetic.
+MAX_AMOUNT = 1e12
+EARLIEST_DATE = date(1970, 1, 1)
 ROLES = ("viewer", "member", "admin", "owner")
 DEAL_STAGES = ("Lead", "Screen", "Diligence", "IC", "Term Sheet", "Closed", "Passed")
 SOURCE_TYPES = ("company", "third_party", "registry")

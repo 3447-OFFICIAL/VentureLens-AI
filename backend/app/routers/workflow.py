@@ -11,7 +11,7 @@ from sqlalchemy import select, text
 from ..core.database import engine
 from ..deps import DB, Auth, Limit, Offset, Writer, apply_patch, check_refs, find
 from ..engine.scoring import committee_decision
-from ..models import DEAL_STAGES, Company, Deal, DiligenceItem, Task, User, Vote, now
+from ..models import DEAL_STAGES, MAX_AMOUNT, Company, Deal, DiligenceItem, Task, User, Vote, now
 
 router = APIRouter()
 
@@ -33,12 +33,12 @@ class Out(BaseModel):
 class DealIn(BaseModel):
     company_id: uuid.UUID
     stage: Stage = "Lead"
-    amount: float = Field(default=0, ge=0, allow_inf_nan=False)
+    amount: float = Field(default=0, ge=0, le=MAX_AMOUNT, allow_inf_nan=False)
 
 
 class DealPatch(BaseModel):
     stage: Stage | None = None
-    amount: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    amount: float | None = Field(default=None, ge=0, le=MAX_AMOUNT, allow_inf_nan=False)
     version: int
 
 

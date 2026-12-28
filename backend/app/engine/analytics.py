@@ -15,14 +15,17 @@ def xirr(flows: list[tuple[date, float]]) -> float | None:
         return sum(a / (1 + rate) ** ((d - start).days / 365) for d, a in flows)
 
     low, high = -0.9999, 100.0
-    if value(low) * value(high) > 0:
-        return None
-    for _ in range(200):
-        middle = (low + high) / 2
-        if value(low) * value(middle) <= 0:
-            high = middle
-        else:
-            low = middle
+    try:
+        if value(low) * value(high) > 0:
+            return None
+        for _ in range(200):
+            middle = (low + high) / 2
+            if value(low) * value(middle) <= 0:
+                high = middle
+            else:
+                low = middle
+    except (ZeroDivisionError, OverflowError):
+        return None  # dates centuries apart, saved before the date limit
     return round((low + high) / 2, 4)
 
 

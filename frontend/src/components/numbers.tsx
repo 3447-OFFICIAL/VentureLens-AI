@@ -39,6 +39,7 @@ export function Numbers({ companyId }: { companyId: string }) {
   const { canWrite, isAdmin } = useMe();
   const metrics = useData<Metrics>(`/companies/${companyId}/metrics`);
   const cash = useData<CashFlows>(`/companies/${companyId}/cashflows`);
+  const removal = useAction();
   if (!metrics.data || !cash.data) return <Loading error={metrics.error ?? cash.error} />;
   const { performance, flows } = cash.data;
 
@@ -67,7 +68,7 @@ export function Numbers({ companyId }: { companyId: string }) {
             <div className="grid gap-3 sm:grid-cols-3">
               <Field label="Metric"><Select name="name">{Object.entries(NAMES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></Field>
               <Field label="Value"><Input name="value" type="number" min="0" step="any" required /></Field>
-              <Field label="As of"><Input name="as_of" type="date" required /></Field>
+              <Field label="As of"><Input name="as_of" type="date" min="1970-01-01" required /></Field>
             </div>
           </Form>
         )}
@@ -79,11 +80,22 @@ export function Numbers({ companyId }: { companyId: string }) {
           <Stat label="DPI" value={multiple(performance.dpi)} />
           <Stat label="Gross IRR" value={percent(performance.irr)} />
         </div>
+        <ErrorNote message={removal.error} />
         {flows.length === 0 ? <Empty>No cash flows booked.</Empty> : (
           <ul className="divide-y divide-border text-sm">
             {flows.map((f) => (
-              <li key={f.id} className="flex justify-between py-2">
-                <span className="capitalize">{f.kind} · {day(f.on_date)}</span><span className="tabular-nums">{money(f.amount)}</span>
+              <li key={f.id} className="flex items-center justify-between gap-2 py-2">
+                <span className="capitalize">{f.kind} · {day(f.on_date)}</span>
+                <span className="ml-auto tabular-nums">{money(f.amount)}</span>
+                {isAdmin && (
+                  <Button variant="danger" disabled={removal.busy} aria-label={`Remove ${f.kind} of ${day(f.on_date)}`} onClick={() => {
+                    if (!window.confirm(`Remove the ${f.kind} of ${money(f.amount)} on ${day(f.on_date)}?`)) return;
+                    removal.run(async () => {
+                      await api(`/companies/${companyId}/cashflows/${f.id}`, "DELETE");
+                      cash.reload();
+                    });
+                  }}>Remove</Button>
+                )}
               </li>
             ))}
           </ul>
@@ -95,7 +107,7 @@ export function Numbers({ companyId }: { companyId: string }) {
                 <Select name="kind"><option value="investment">Investment</option><option value="distribution">Distribution</option><option value="valuation">Current value of our stake</option></Select>
               </Field>
               <Field label="Amount (USD)"><Input name="amount" type="number" min="0" step="any" required /></Field>
-              <Field label="Date"><Input name="on_date" type="date" required /></Field>
+              <Field label="Date"><Input name="on_date" type="date" min="1970-01-01" required /></Field>
               <Field label="Reference (stops double booking)"><Input name="reference" maxLength={80} /></Field>
             </div>
           </Form>

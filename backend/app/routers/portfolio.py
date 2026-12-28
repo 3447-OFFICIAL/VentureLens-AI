@@ -15,7 +15,7 @@ from ..core.links import digest
 from ..core.security import client_ip, limiter
 from ..deps import DB, Admin, Auth, Writer, find
 from ..engine.analytics import concentration, performance
-from ..models import CashFlow, Company, Deal, DiligenceItem, Metric, ReportLink, Task, Tenant, now
+from ..models import EARLIEST_DATE, MAX_AMOUNT, CashFlow, Company, Deal, DiligenceItem, Metric, ReportLink, Task, Tenant, now
 
 router = APIRouter(tags=["portfolio"])
 
@@ -26,14 +26,14 @@ REPORT_LINK_DAYS = 30
 
 class MetricIn(BaseModel):
     name: MetricName
-    value: float = Field(ge=0, allow_inf_nan=False)
-    as_of: date
+    value: float = Field(ge=0, le=MAX_AMOUNT, allow_inf_nan=False)
+    as_of: date = Field(ge=EARLIEST_DATE)
 
 
 class CashFlowIn(BaseModel):
     kind: Literal["investment", "distribution", "valuation"]
-    amount: float = Field(ge=0, allow_inf_nan=False)
-    on_date: date
+    amount: float = Field(ge=0, le=MAX_AMOUNT, allow_inf_nan=False)
+    on_date: date = Field(ge=EARLIEST_DATE)
     reference: str | None = Field(default=None, max_length=80)
 
 
@@ -68,6 +68,13 @@ def check_as_of(as_of: date) -> None:
         raise HTTPException(422, "The date is in the future")
 
 
+def check_value(name: str, value: float) -> None:
+    if not 0 <= value <= MAX_AMOUNT:
+        raise HTTPException(422, "Values must be positive numbers, at most one trillion")
+    if name == "gross_margin" and value > 100:
+        raise HTTPException(422, "Gross margin is a percentage, at most 100")
+
+
 @router.get("/companies/{company_id}/metrics")
 async def company_metrics(company_id: uuid.UUID, context: Auth, db: DB, known_at: datetime | None = None):
     await find(db, Company, company_id)
@@ -85,6 +92,7 @@ async def company_metrics(company_id: uuid.UUID, context: Auth, db: DB, known_at
 async def record_metric(company_id: uuid.UUID, body: MetricIn, context: Writer, db: DB):
     await find(db, Company, company_id)
     check_as_of(body.as_of)
+    check_value(body.name, body.value)
     db.add(Metric(company_id=company_id, **body.model_dump()))
     await db.commit()
     return body
@@ -95,7 +103,7 @@ class LinkIn(BaseModel):
 
 
 class ReportIn(LinkIn):
-    as_of: date
+    as_of: date = Field(ge=EARLIEST_DATE)
     values: dict[MetricName, float] = Field(min_length=1)
 
 
@@ -151,8 +159,8 @@ async def describe_report(body: LinkIn, request: Request, db: DB):
 async def submit_report(body: ReportIn, request: Request, db: DB):
     _, company, _ = await _open_link(request, db, body.token)
     check_as_of(body.as_of)
-    if any(not 0 <= value < 1e15 for value in body.values.values()):
-        raise HTTPException(422, "Values must be positive numbers")
+    for name, value in body.values.items():
+        check_value(name, value)
     db.add_all(Metric(company_id=company.id, name=name, value=value, as_of=body.as_of, source="company")
                for name, value in body.values.items())
     await db.commit()
@@ -183,6 +191,16 @@ async def record_cash_flow(company_id: uuid.UUID, body: CashFlowIn, context: Adm
         await db.rollback()
         raise HTTPException(409, "A cash flow with that reference is already booked") from None
     return {"id": str(flow.id)}
+
+
+@router.delete("/companies/{company_id}/cashflows/{flow_id}", status_code=204)
+async def remove_cash_flow(company_id: uuid.UUID, flow_id: uuid.UUID, context: Admin, db: DB):
+    """Take a wrong entry out of the books. The audit log keeps what it was."""
+    flow = await find(db, CashFlow, flow_id)
+    if flow.company_id != company_id:
+        raise HTTPException(404, "CashFlow not found")
+    flow.deleted_at, flow.reference = now(), None  # the reference can be booked again
+    await db.commit()
 
 
 @router.get("/portfolio")

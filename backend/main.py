@@ -7,7 +7,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, PlainTextResponse
 from sqlalchemy import text
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm.exc import StaleDataError
 
 from app.core.config import settings
@@ -75,6 +75,15 @@ async def conflicting_write(request: Request, error: IntegrityError):
     # Two requests passed the same check at once; the database let only one through.
     logger.warning("Write refused by a database constraint", exc_info=error)
     return JSONResponse({"detail": "That already exists or has just changed. Reload and try again."}, status_code=409)
+
+
+@app.exception_handler(DBAPIError)
+async def unstorable_value(request: Request, error: DBAPIError):
+    # SQLSTATE class 22 is bad data, such as a NUL byte or a number out of range.
+    if str(getattr(error.orig, "sqlstate", "")).startswith("22"):
+        return JSONResponse({"detail": "That contains a character or number that cannot be stored."},
+                            status_code=422)
+    return await unexpected(request, error)
 
 
 @app.exception_handler(Exception)

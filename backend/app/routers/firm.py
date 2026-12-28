@@ -1,8 +1,9 @@
 import asyncio
 import uuid
+from typing import Annotated
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, StringConstraints, model_validator
 from sqlalchemy import select
 
 from ..core import mail
@@ -10,7 +11,7 @@ from ..core.config import settings
 from ..core.database import GENESIS, entry_hash
 from ..core.links import NO_PASSWORD, new_link
 from ..deps import DB, Admin, Auth, Limit, Offset
-from ..models import ROLES, AccessToken, ApiToken, AuditLog, Membership, User, now
+from ..models import MAX_AMOUNT, ROLES, AccessToken, ApiToken, AuditLog, Membership, User, now
 
 router = APIRouter(prefix="/firm", tags=["firm"])
 
@@ -24,6 +25,11 @@ class Thesis(BaseModel):
 
 
 class ThesisIn(Thesis):
+    sectors: list[Annotated[str, StringConstraints(max_length=80)]] = Field(default_factory=list, max_length=30)
+    stages: list[Annotated[str, StringConstraints(max_length=40)]] = Field(default_factory=list, max_length=10)
+    min_check: float | None = Field(default=None, ge=0, le=MAX_AMOUNT, allow_inf_nan=False)
+    max_check: float | None = Field(default=None, ge=0, le=MAX_AMOUNT, allow_inf_nan=False)
+
     # Checked on the way in only, so a range saved before this rule can still be read and fixed.
     @model_validator(mode="after")
     def check_range(self):
