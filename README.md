@@ -69,10 +69,21 @@ cd backend && python -m eval.run
 Migrations run when the API starts. Migration 0004 stops if a firm already has two companies with the
 same name: rename or delete one, then start again.
 Migration 0005 does the same for a data room that holds two copies of one file: remove one.
+Migration 0006 lets an owner's deletion remove that one firm's history.
 The SQLite development database is not migrated, so delete it after pulling model changes.
 
 Every quote in a memo has **Show in source**, which opens the text around it with the quote
 highlighted.
+
+## Deleting a firm or an account
+
+Both are under **Account**, ask for the password (and, for a firm, its name) and cannot be undone.
+An owner deletes the whole firm: companies, documents, files, analyses, history and accounts.
+Anyone else deletes their own account; their work stays under "Erased user", and history entries
+already written keep the names they recorded. Old backups still hold the data until you remove them.
+
+An invitation that is never accepted stops reserving its email address once the link expires
+(unless single sign-on is on).
 
 ## Optional features
 

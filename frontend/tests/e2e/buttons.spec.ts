@@ -46,6 +46,10 @@ test("companies can be imported, edited and exported, and documents read, search
   await page.getByLabel("Upload PDF, Word, Excel, CSV or text").setInputFiles({ name: "room.txt", mimeType: "text/plain", buffer: Buffer.from(DOCUMENT) });
   await expect(page.getByText("indexed", { exact: true })).toBeVisible({ timeout: 15_000 });
 
+  await page.getByLabel("Upload PDF, Word, Excel, CSV or text").setInputFiles({ name: "notes.md", mimeType: "text/markdown", buffer: Buffer.from("# Notes\n\nThe team has 4 people.") });
+  await expect(page.getByRole("link", { name: "notes.md" })).toBeVisible();
+  await expect(page.getByText("indexed", { exact: true })).toHaveCount(2, { timeout: 15_000 });
+
   await page.goto("/dashboard/search");
   await page.getByLabel("Words to find").fill("gross margin");
   await page.getByRole("button", { name: "Search", exact: true }).click();
@@ -54,7 +58,7 @@ test("companies can be imported, edited and exported, and documents read, search
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Companies" }).click();
   await page.getByRole("link", { name: /Imported Co/ }).click();
   await page.getByRole("tab", { name: "Data room" }).click();
-  await page.getByRole("button", { name: /Remove/ }).click();
+  await page.getByRole("listitem").filter({ hasText: "room.txt" }).getByRole("button", { name: "Remove" }).click();
   await expect(page.getByRole("link", { name: "room.txt" })).toHaveCount(0);
 });
 
@@ -110,8 +114,18 @@ test("a memo shows its source and downloads", async ({ page }) => {
   await page.goto(`/dashboard/companies/${id}#analysis`);
   await page.getByRole("button", { name: "Run analysis" }).click();
   await expect(page.getByText("Not scored").first()).toBeVisible({ timeout: 30_000 });
+  // Without a model key a memo quotes nothing, so put one quote of a real stored passage into the reply.
+  const found = await (await post(page, "/search", { query: "gross margin" })).json();
+  await page.route("**/api/v1/analyses/*", async (route) => {
+    const analysis = await (await route.fetch()).json();
+    Object.values<{ claims: object[] }>(analysis.result.findings)[0].claims = [{ claim: "Margin is stated", quote: "Gross margin is 58 percent.",
+      filename: "room.txt", page: null, source_type: "company_claim", document_id: "", chunk_id: found.results[0].chunk_id }];
+    await route.fulfill({ json: analysis });
+  });
   await page.goto("/dashboard/memos");
   await page.getByRole("link", { name: /Memo Co/ }).click();
+  await page.getByRole("button", { name: "Show in source" }).first().click();
+  await expect(page.locator("mark.marker").first()).toHaveText("Gross margin is 58 percent.");
   expect(await downloads(page, () => page.getByRole("button", { name: "Download memo" }).click())).toMatch(/\.md$/);
 });
 

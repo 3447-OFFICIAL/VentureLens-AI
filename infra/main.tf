@@ -24,15 +24,15 @@ module "eks" {
 
   eks_managed_node_groups = {
     general = {
-      min_size     = 2
-      max_size     = 10
-      desired_size = 3
+      min_size       = 2
+      max_size       = 10
+      desired_size   = 3
       instance_types = ["t3.xlarge"]
     }
     compute = {
-      min_size     = 1
-      max_size     = 5
-      desired_size = 2
+      min_size       = 1
+      max_size       = 5
+      desired_size   = 2
       instance_types = ["c6i.2xlarge"]
       labels = {
         role = "agents"
@@ -45,10 +45,10 @@ module "rds" {
   source  = "terraform-aws-modules/rds/aws"
   version = "~> 6.0"
 
-  identifier = "venturelens-db-${var.environment}"
-  engine     = "postgres"
-  engine_version = "15.3"
-  instance_class = "db.r6g.large"
+  identifier        = "venturelens-db-${var.environment}"
+  engine            = "postgres"
+  engine_version    = "15.3"
+  instance_class    = "db.r6g.large"
   allocated_storage = 100
 
   db_name  = "venturelens"

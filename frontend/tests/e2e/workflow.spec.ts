@@ -165,6 +165,11 @@ test("an invited teammate joins and turns on two-factor sign-in", async ({ brows
   await member.getByLabel(/authenticator app/).fill(totp(secret, 1));
   await member.getByRole("button", { name: "Sign in" }).click();
   await expect(member.getByRole("heading", { name: "Overview" })).toBeVisible();
+
+  await member.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Account" }).click();
+  await member.getByLabel("Your password").fill("teammate password");
+  await member.getByRole("button", { name: "Turn off" }).click();
+  await expect(member.getByRole("button", { name: "Set up" })).toBeVisible();
 });
 
 test("an admin creates an API token and sees the security and CRM settings", async ({ page, request }) => {
