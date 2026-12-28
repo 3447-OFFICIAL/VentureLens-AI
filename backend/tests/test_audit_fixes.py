@@ -15,7 +15,6 @@ from app.models import Job, now
 
 from .conftest import POSTGRES, new_client
 
-
 API = "/api/v1"
 
 
@@ -210,15 +209,19 @@ async def rows_stored(client, table):
         return (await connection.execute(text(f"SELECT count(*) FROM {table}"))).scalar_one()
 
 
+def stored_files(document_id):
+    return list(Path(settings.STORAGE_DIR).rglob(f"{document_id}*"))
+
+
 async def test_p06_removing_a_document_erases_its_text_and_file(client):
     cid = await with_document(client)
     document = (await client.get(f"{API}/companies/{cid}/documents")).json()[0]
     assert await rows_stored(client, "chunks") > 0
-    stored = [p for p in Path(settings.STORAGE_DIR).rglob(f"{document['id']}*")]
+    stored = stored_files(document["id"])
     assert stored
     assert (await client.delete(f"{API}/documents/{document['id']}")).status_code == 204
     assert await rows_stored(client, "chunks") == 0
-    assert not stored[0].exists()
+    assert stored_files(document["id"]) == []
 
 
 async def test_p07_archiving_a_company_hides_everything_about_it(client):

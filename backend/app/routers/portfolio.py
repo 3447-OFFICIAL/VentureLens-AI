@@ -15,7 +15,19 @@ from ..core.links import digest
 from ..core.security import client_ip, limiter
 from ..deps import DB, Admin, Auth, Writer, find
 from ..engine.analytics import concentration, performance
-from ..models import EARLIEST_DATE, MAX_AMOUNT, CashFlow, Company, Deal, DiligenceItem, Metric, ReportLink, Task, Tenant, now
+from ..models import (
+    EARLIEST_DATE,
+    MAX_AMOUNT,
+    CashFlow,
+    Company,
+    Deal,
+    DiligenceItem,
+    Metric,
+    ReportLink,
+    Task,
+    Tenant,
+    now,
+)
 
 router = APIRouter(tags=["portfolio"])
 

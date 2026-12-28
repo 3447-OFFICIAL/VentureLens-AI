@@ -196,7 +196,9 @@ async def _run(job: Job) -> None:
         if job.attempts < MAX_ATTEMPTS:
             await _finish(job.id, status="queued", run_after=now() + timedelta(seconds=10 * 2 ** job.attempts))
         else:
-            message = str(error) if isinstance(error, ModelUnavailable) else "This failed several times. Check the server logs."
+            message = "This failed several times. Check the server logs."
+            if isinstance(error, ModelUnavailable):
+                message = str(error)
             await _finish(job.id, status="failed", error=message)
             if job.kind == INDEX:
                 await _mark_document_failed(job)

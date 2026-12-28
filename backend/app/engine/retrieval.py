@@ -20,7 +20,6 @@ from openpyxl import load_workbook
 from pypdf import PdfReader
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import defer
 
 from ..core.config import settings
 from ..models import Chunk, Document
@@ -159,17 +158,20 @@ def bm25(query: str, texts: list[str], k1: float = 1.5, b: float = 0.75) -> list
 
 
 async def search(db: AsyncSession, company_id: uuid.UUID | None, query: str, limit: int = 5) -> list[dict]:
-    statement = select(Chunk, Document.filename, Document.source_type).join(Document, Chunk.document_id == Document.id)
+    # Columns only: building a model object for every passage stalled other requests.
+    columns = [Chunk.id, Chunk.document_id, Chunk.company_id, Chunk.page, Chunk.text,
+               Document.filename, Document.source_type]
+    if embeddings.enabled():
+        columns += [Chunk.embedding, Chunk.embedding_model]  # large, and only used for meaning
+    statement = select(*columns).join(Document, Chunk.document_id == Document.id)
     if company_id:
         statement = statement.where(Chunk.company_id == company_id)
-    if not embeddings.enabled():
-        statement = statement.options(defer(Chunk.embedding))  # large, and only used for meaning
     rows = (await db.execute(statement)).all()
     # Scoring is pure Python over every passage, so keep it off the event loop.
-    scores = await asyncio.to_thread(bm25, query, [chunk.text for chunk, _, _ in rows])
+    scores = await asyncio.to_thread(bm25, query, [row.text for row in rows])
     by_words = sorted((i for i, value in enumerate(scores) if value > 0), key=lambda i: -scores[i])
     ranked = {i: scores[i] for i in by_words}
-    similar = await _by_meaning(query, [chunk for chunk, _, _ in rows])
+    similar = await _by_meaning(query, rows)
     if similar:
         # Reciprocal rank fusion: a passage ranked well by either method comes through.
         ranked = {}
@@ -178,10 +180,10 @@ async def search(db: AsyncSession, company_id: uuid.UUID | None, query: str, lim
                 ranked[i] = ranked.get(i, 0.0) + 1 / (60 + rank)
     results = []
     for i, value in sorted(ranked.items(), key=lambda item: -item[1])[:limit]:
-        chunk, filename, source_type = rows[i]
+        row = rows[i]
         results.append({
-            "chunk_id": str(chunk.id), "document_id": str(chunk.document_id), "company_id": str(chunk.company_id),
-            "filename": filename, "source_type": source_type, "page": chunk.page, "text": chunk.text,
+            "chunk_id": str(row.id), "document_id": str(row.document_id), "company_id": str(row.company_id),
+            "filename": row.filename, "source_type": row.source_type, "page": row.page, "text": row.text,
             "score": round(value, 4)})
     return results
 
