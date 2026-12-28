@@ -18,7 +18,7 @@ not changed. Real Claude, Voyage, email, SSO, CRM and S3 have never been called,
 | P06 | P1 | Removed documents stayed in the database and on disk | Fixed | Text and file are erased. Quotes already copied into saved analyses stay (analyses are never edited) |
 | P07 | P1 | No way to delete records | Partly fixed | Archive company; remove deal, checklist item, cash flow. Erasing a whole account or firm is NOT built |
 | P08 | P1 | Checklist added twice at once duplicated | Fixed | Lock per company (PostgreSQL) |
-| P09 | P2 | Duplicate deals accepted | Not changed | Existing tests create several deals per company on purpose; needs your rule |
+| P09 | P2 | Duplicate deals accepted | Accepted as is | Owner decided: a company may have several deals |
 | P10 | P2 | Session cookie worked after sign-out | Fixed | Sign-out now ends every session of that person |
 | P11 | P2 | API tokens survived a password change | Fixed | Revoked on change and reset |
 | P12 | P2 | An email added by one firm is blocked for others | Not fixed | Needs email verification or multi-firm membership |
@@ -70,15 +70,14 @@ true before these changes, and SQLite is for local development only.
 
 ## Decisions still yours
 
-1. Should a company be limited to one open deal?
-2. Must the app erase a whole account or firm on request?
-3. Privacy notice, terms and licence.
-4. Which countries and what real data, and where it is hosted.
-5. Test credentials for Claude, email, SSO, CRM and storage so those paths can be proven.
+1. Must the app erase a whole account or firm on request?
+2. Privacy notice, terms and licence.
+3. Which countries and what real data, and where it is hosted.
+4. Test credentials for Claude, email, SSO, CRM and storage so those paths can be proven.
 
 ## Ledger
 
-Blocked: 13, Fail: 3, Not checked: 31, Pass: 143, Pass, with limits: 1 (total 191). Rows without a result after fix were last checked at b641ecc.
+Blocked: 13, Fail: 2, Not checked: 31, Pass: 144, Pass, with limits: 1 (total 191). Rows without a result after fix were last checked at b641ecc.
 
 | ID | Item | Status | Actual at audit | How checked | Result after fix |
 |---|---|---|---|---|---|
@@ -127,7 +126,7 @@ Blocked: 13, Fail: 3, Not checked: 31, Pass: 143, Pass, with limits: 1 (total 19
 | E43 | POST /copilot | Pass | as expected | called through the running app; guest call |  |
 | E44 | GET /dashboard | Pass | 500 after huge deal amounts | called through the running app; guest call | P02 fixed |
 | E45 | GET /deals | Pass | as expected | called through the running app; guest call |  |
-| E46 | POST /deals | Fail | 1e308 amounts break the dashboard; duplicate deals accepted | called through the running app; guest call | P02 fixed; P09 not changed |
+| E46 | POST /deals | Pass | 1e308 amounts break the dashboard; duplicate deals accepted | called through the running app; guest call | P02 fixed; P09 accepted as is (several deals allowed) |
 | E47 | PATCH /deals/{deal_id} | Pass | as expected | called through the running app; guest call |  |
 | E48 | GET /diligence | Pass | as expected | called through the running app; guest call |  |
 | E49 | PATCH /diligence/{item_id} | Pass | as expected | called through the running app; guest call |  |
