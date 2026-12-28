@@ -29,8 +29,8 @@ export default function PortfolioPage() {
       </div>
       <Card title="Holdings">
         {data.companies.length === 0 ? <Empty>Book an investment on a company’s Numbers tab to build your portfolio.</Empty> : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+          <div role="region" aria-label="Holdings table" tabIndex={0} className="overflow-x-auto">
+            <table className="w-full text-sm whitespace-nowrap [&_td]:pr-4 [&_th]:pr-4">
               <thead className="text-left text-xs text-muted-foreground">
                 <tr><th>Company</th><th>Invested</th><th>Value</th><th>MOIC</th><th>IRR</th><th>ARR</th><th>Runway</th></tr>
               </thead>

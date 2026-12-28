@@ -148,13 +148,14 @@ export function useAction() {
 }
 
 /** A form whose named fields arrive as an object; empty fields are left out. */
-export function Form({ onSubmit, submit, children, className = "", keepValues = false, done }: {
+export function Form({ onSubmit, submit, children, className = "", keepValues = false, done, readOnly = false }: {
   onSubmit: (values: Record<string, string>) => Promise<unknown>;
   submit: string;
   children: ReactNode;
   className?: string;
   keepValues?: boolean;
   done?: string;
+  readOnly?: boolean;
 }) {
   const { busy, error, run } = useAction();
   const [saved, setSaved] = useState(false);
@@ -171,9 +172,11 @@ export function Form({ onSubmit, submit, children, className = "", keepValues = 
     <form onSubmit={handle} className={`space-y-3 ${className}`}>
       {children}
       <ErrorNote message={error} />
-      <Button type="submit" disabled={busy}>
-        {busy ? "Working…" : submit}
-      </Button>
+      {!readOnly && (
+        <Button type="submit" disabled={busy}>
+          {busy ? "Working…" : submit}
+        </Button>
+      )}
       {done && <span role="status" className="ml-3 text-sm text-good">{saved && !busy ? done : ""}</span>}
     </form>
   );

@@ -31,7 +31,11 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     <MeContext.Provider value={me}>
       <a href="#content" className="sr-only focus:not-sr-only focus:p-2">Skip to content</a>
       <div className="flex min-h-screen flex-col md:flex-row">
-        <aside className="bg-side p-4 text-side-foreground md:w-56 md:shrink-0">
+        <aside className="bg-side p-4 text-side-foreground md:w-56 md:shrink-0" onKeyDown={(e) => {
+          if (e.key !== "Escape" || !menu) return;
+          setMenu(false);
+          e.currentTarget.querySelector<HTMLButtonElement>("[aria-controls=menu]")?.focus();
+        }}>
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0">
               <p className="font-serif text-lg font-semibold">VentureLens</p>

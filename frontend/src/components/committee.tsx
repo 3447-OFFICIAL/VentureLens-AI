@@ -32,7 +32,8 @@ export function CommitteeTab({ companyId }: { companyId: string }) {
         <Card title={mine ? "Change your vote" : "Cast your vote"}>
           <Form key={mine?.vote ?? "new"} submit="Save vote" onSubmit={async (v) => { await api(`/companies/${companyId}/ic/vote`, "PUT", v); reload(); }}>
             <Field label="Vote">
-              <Select name="vote" defaultValue={mine?.vote ?? "YES"}>
+              <Select name="vote" defaultValue={mine?.vote ?? ""} required>
+                <option value="" disabled>Choose…</option>
                 {["YES", "NO", "CONDITIONAL", "ABSTAIN"].map((v) => <option key={v}>{v}</option>)}
               </Select>
             </Field>

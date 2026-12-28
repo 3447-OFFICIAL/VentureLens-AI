@@ -20,7 +20,10 @@ export default function Report() {
   useEffect(() => {
     // The token is after "#", which browsers never send to a server on their own.
     const token = new URLSearchParams(window.location.hash.slice(1)).get("token") ?? "";
-    api<{ company: string; firm: string }>("/report/describe", "POST", { token })
+    const described = token.length < 20
+      ? Promise.reject(new Error("This reporting link is incomplete. Ask the firm to send it again."))
+      : api<{ company: string; firm: string }>("/report/describe", "POST", { token });
+    described
       .then((names) => setLink({ token, ...names }))
       .catch((failure: Error) => setError(failure.message));
   }, []);

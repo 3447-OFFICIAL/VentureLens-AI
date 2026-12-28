@@ -14,6 +14,7 @@ const nextConfig: NextConfig = {
   compress: true,
   reactStrictMode: true,
   poweredByHeader: false,
+  agentRules: false, // keep `next dev` from rewriting AGENTS.md
   headers: async () => [{ source: "/:path*", headers: SECURITY_HEADERS }],
 };
 

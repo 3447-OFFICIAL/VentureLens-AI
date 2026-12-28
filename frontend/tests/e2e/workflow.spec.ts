@@ -79,6 +79,8 @@ test("a firm takes a company from first look to a closed deal", async ({ page })
 
   await page.getByRole("link", { name: "Ledgerline" }).click();
   await tab("Committee");
+  await expect(page.getByLabel("Vote")).toHaveValue("");  // nothing is chosen for you
+  await page.getByLabel("Vote").selectOption("YES");
   await page.getByRole("button", { name: "Save vote" }).click();
   await expect(page.getByText("Approved", { exact: true })).toBeVisible();
   await nav("Pipeline");
@@ -294,4 +296,69 @@ test("the owner changes a teammate's role", async ({ page }) => {
   await expect(role).toBeEnabled();
   await page.reload();
   await expect(role).toHaveValue("viewer");
+});
+
+test("pages have their own titles, and problems are explained in plain words", async ({ page }) => {
+  await page.goto("/report");
+  await expect(page.locator("main [role=alert]")).toHaveText("This reporting link is incomplete. Ask the firm to send it again.");
+  await expect(page).toHaveTitle("Send your numbers · VentureLens AI");
+
+  await page.goto("/signup");
+  await page.getByLabel("Your name").fill("Em");
+  await page.getByLabel("Firm name").fill("Em Capital");
+  await page.getByLabel("Work email").fill(`em-${Date.now()}@example.com`);
+  await page.getByLabel(/Password/).fill("correct horse battery");
+  await page.getByRole("button", { name: "Create account" }).click();
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Tasks" }).click();
+  await expect(page).toHaveTitle("Tasks · VentureLens AI");
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: "Menu" }).click();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: "Menu" })).toBeFocused();
+
+  await page.route("**/api/v1/tasks", (route) => route.abort());
+  await page.getByLabel("Title").fill("Offline task");
+  await page.getByRole("button", { name: "Create task" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "Could not reach the server" })).toBeVisible();
+});
+
+test("a wrong record can be removed, a cheque edited and a company archived", async ({ page }) => {
+  page.on("dialog", (dialog) => dialog.accept());
+  await page.goto("/signup");
+  await page.getByLabel("Your name").fill("Fy");
+  await page.getByLabel("Firm name").fill("Fy Capital");
+  await page.getByLabel("Work email").fill(`fy-${Date.now()}@example.com`);
+  await page.getByLabel(/Password/).fill("correct horse battery");
+  await page.getByRole("button", { name: "Create account" }).click();
+  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+  const headers = { "X-Requested-With": "e2e" };
+  const { id } = await (await page.request.post("/api/v1/companies", { headers, data: { name: "Mistake Co" } })).json();
+  await page.request.post("/api/v1/deals", { headers, data: { company_id: id, amount: 100 } });
+
+  await page.goto("/dashboard/pipeline");
+  const lead = page.getByRole("region", { name: "Lead" });
+  await lead.getByText("Edit", { exact: true }).click();
+  await lead.getByLabel("Cheque (USD)").fill("250000");
+  await lead.getByRole("button", { name: "Save" }).click();
+  await expect(lead.getByText("$250K")).toBeVisible();
+  await lead.getByRole("button", { name: "Remove deal" }).click();
+  await expect(lead.getByRole("listitem")).toHaveCount(0);
+
+  await page.goto(`/dashboard/companies/${id}#numbers`);
+  await page.getByLabel("Amount (USD)").fill("500");
+  await page.getByLabel("Date", { exact: true }).fill("2025-01-15");
+  await page.getByRole("button", { name: "Book" }).click();
+  await page.getByRole("button", { name: /Remove investment/ }).click();
+  await expect(page.getByText("No cash flows booked.")).toBeVisible();
+
+  await page.getByRole("tab", { name: "Diligence" }).click();
+  await page.getByRole("button", { name: "Add standard checklist" }).click();
+  await page.getByRole("button", { name: "Remove Customer reference calls" }).click();
+  await expect(page.getByLabel("Status of Customer reference calls")).toHaveCount(0);
+
+  await page.getByRole("tab", { name: "Overview" }).click();
+  await page.getByRole("button", { name: "Archive company" }).click();
+  await expect(page).toHaveURL(/\/dashboard\/companies$/);
+  await expect(page.getByText("Mistake Co")).toHaveCount(0);
 });

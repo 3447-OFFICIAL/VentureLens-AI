@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Site } from "@/components/site";
 
-export const metadata: Metadata = { title: "Security · VentureLens AI" };
+export const metadata: Metadata = { title: "Security" };
 
 const SECTIONS = [
   ["Signing in", ["Passwords are stored only as bcrypt hashes.", "Two-factor codes, which a firm can require for everyone.", "Single sign-on through your identity provider, once your administrator sets it up.", "Four roles decide who can read, edit, administer and own."]],

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Site, SignUp } from "@/components/site";
 
-export const metadata: Metadata = { title: "How it works · VentureLens AI" };
+export const metadata: Metadata = { title: "How it works" };
 
 // A real sequence, so it is numbered.
 const STEPS = [

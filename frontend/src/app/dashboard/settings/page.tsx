@@ -145,7 +145,7 @@ function Audit() {
       <p role="status" className="mb-2 text-sm">{result}</p>
       {!data ? <Loading error={error} /> : (
         <ul tabIndex={0} aria-label="Audit entries" className="max-h-80 divide-y divide-border overflow-y-auto text-xs">
-          {data.map((e) => <li key={e.seq} className="py-2">#{e.seq} · {new Date(e.at).toLocaleString()} · {e.actor} {VERB[e.action] ?? e.action} a {noun(e.resource)}</li>)}
+          {data.map((e) => <li key={e.seq} className="py-2">#{e.seq} · {new Date(e.at).toLocaleString()} · {e.actor} {VERB[e.action] ?? e.action} {/^[aeio]/.test(noun(e.resource)) ? "an" : "a"} {noun(e.resource)}</li>)}
         </ul>
       )}
     </Card>
@@ -166,7 +166,7 @@ export default function Settings() {
       <div className="grid gap-6 xl:grid-cols-2">
         <Card title="Fund thesis">
           {!thesis.data ? <Loading error={thesis.error} /> : (
-            <Form submit="Save thesis" done="Thesis saved." keepValues onSubmit={async (v) => {
+            <Form submit="Save thesis" done="Thesis saved." keepValues readOnly={!isAdmin} onSubmit={async (v) => {
               if (!isAdmin) throw new Error("Only admins can change the thesis.");
               await api("/firm/thesis", "PUT", { ...v, sectors: list(v.sectors), stages: list(v.stages) });
               thesis.reload();

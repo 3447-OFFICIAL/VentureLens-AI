@@ -16,6 +16,8 @@ export async function request(path: string, method = "GET", body?: unknown): Pro
     method,
     headers,
     body: body === undefined ? undefined : form ? (body as FormData) : JSON.stringify(body),
+  }).catch(() => {
+    throw new APIError(0, "Could not reach the server. Check your connection and try again.");
   });
   if (!response.ok) {
     // A failed sign-in also returns 401; every other 401 means the session is gone.
