@@ -7,6 +7,7 @@ Net revenue retention was 117 percent. Gross margin is 58 percent.`;
 test("a firm takes a company from first look to a closed deal", async ({ page }) => {
   const problems: string[] = [];
   page.on("pageerror", (error) => problems.push(error.message));
+  page.on("console", (message) => { if (message.text().includes("Content Security Policy")) problems.push(message.text()); });
   page.on("dialog", (dialog) => dialog.accept());
   const nav = async (name: string) => {
     await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name }).click();
@@ -259,6 +260,8 @@ test("tabs survive a reload, fields explain themselves, and a wrong address has 
 test("one refused file does not stop the other uploads, and pages cannot be framed", async ({ page }) => {
   const response = await page.goto("/signup");
   expect(response?.headers()["content-security-policy"]).toContain("frame-ancestors 'none'");
+  // Nothing from another site can run, load or be sent to.
+  expect(response?.headers()["content-security-policy"]).toContain("default-src 'self'; script-src 'self'");
   expect(response?.headers()["x-frame-options"]).toBe("DENY");
 
   await page.getByLabel("Your name").fill("Bo Partner");
