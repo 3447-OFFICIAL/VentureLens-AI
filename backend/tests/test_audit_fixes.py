@@ -10,7 +10,8 @@ from app.core.database import SessionLocal
 from app.engine import jobs
 from app.models import Job, now
 
-from .conftest import POSTGRES
+from .conftest import POSTGRES, new_client
+
 
 API = "/api/v1"
 
@@ -174,3 +175,24 @@ async def test_p03_an_oversized_upload_with_no_declared_length_is_read_to_the_en
 
     response = await client.post(f"{API}/companies", content=body(), headers={"content-type": "application/json"})
     assert response.status_code == 413 and len(sent) == 40
+
+
+PASSWORD = "correct horse battery"
+
+
+async def test_p10_a_copied_session_stops_working_after_sign_out(client):
+    stolen = client.cookies.get("vl_session")
+    assert (await client.post(f"{API}/auth/logout")).status_code == 204
+    async with new_client() as thief:
+        response = await thief.get(f"{API}/auth/me", headers={"authorization": f"Bearer {stolen}"})
+    assert response.status_code == 401
+
+
+async def test_p11_changing_the_password_revokes_api_tokens(client):
+    token = (await client.post(f"{API}/firm/tokens", json={"name": "mail rule"})).json()["token"]
+    changed = await client.post(f"{API}/auth/password",
+                                json={"current_password": PASSWORD, "new_password": "a brand new passphrase"})
+    assert changed.status_code == 200
+    async with new_client() as program:
+        response = await program.get(f"{API}/companies", headers={"authorization": f"Bearer {token}"})
+    assert response.status_code == 401

@@ -5,15 +5,15 @@ from typing import Annotated
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Response
 from pydantic import BaseModel, EmailStr, Field, StringConstraints, field_validator
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from ..core import mail, totp
 from ..core.config import settings
 from ..core.database import bind_tenant
 from ..core.links import NO_PASSWORD, digest, new_link
-from ..core.security import DUMMY_HASH, client_ip, create_token, hash_password, limiter, verify_password
-from ..deps import COOKIE, DB, Auth
-from ..models import AccessToken, Membership, Tenant, User, now
+from ..core.security import DUMMY_HASH, client_ip, create_token, hash_password, limiter, read_token, verify_password
+from ..deps import COOKIE, CSRF_HEADER, DB, Auth
+from ..models import AccessToken, ApiToken, Membership, Tenant, User, now
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 RECOVERY_CODES = 8
@@ -149,8 +149,24 @@ async def login(body: Login, request: Request, response: Response, db: DB):
     return start_session(response, user, membership.tenant_id)
 
 
+async def revoke_api_tokens(db, user_id) -> None:
+    """A new password usually means the old one leaked, and with it any token made then."""
+    tokens = (await db.execute(select(ApiToken).where(
+        ApiToken.user_id == user_id, ApiToken.revoked_at.is_(None)))).scalars()
+    for token in tokens:
+        token.revoked_at = now()
+
+
 @router.post("/logout", status_code=204)
-async def logout(response: Response):
+async def logout(request: Request, response: Response, db: DB):
+    """Ends the session on the server too, so a copied cookie stops working. All devices sign out."""
+    token = request.cookies.get(COOKIE)
+    ids = read_token(token) if token else None
+    if ids and CSRF_HEADER in request.headers:
+        user_id, _, version, _ = ids
+        await db.execute(update(User).where(User.id == user_id, User.session_version == version)
+                         .values(session_version=version + 1))
+        await db.commit()
     response.delete_cookie(COOKIE, path="/")
 
 
@@ -169,6 +185,7 @@ async def accept(body: Accept, request: Request, db: DB):
     await bind_tenant(db, link.tenant_id, user.id)
     user.password_hash = await hash_password(body.password)
     user.session_version += 1
+    await revoke_api_tokens(db, user.id)
     others = (await db.execute(select(AccessToken).where(
         AccessToken.user_id == user.id, AccessToken.tenant_id == link.tenant_id,
         AccessToken.used_at.is_(None)))).scalars()
@@ -205,6 +222,7 @@ async def change_password(body: ChangePassword, context: Auth, response: Respons
     await confirm_password(context.user, body.current_password)
     context.user.password_hash = await hash_password(body.new_password)
     context.user.session_version += 1
+    await revoke_api_tokens(db, context.user.id)
     await db.commit()
     # Other devices are signed out; this one gets a fresh session.
     return start_session(response, context.user, context.tenant.id, sso=context.via == "sso")

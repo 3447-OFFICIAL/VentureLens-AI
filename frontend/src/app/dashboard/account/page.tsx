@@ -67,7 +67,7 @@ export default function Account() {
             <Field label="Current password"><Input name="current_password" type="password" autoComplete="current-password" required /></Field>
             <Field label="New password (10 characters or more)"><Input name="new_password" type="password" autoComplete="new-password" minLength={10} required /></Field>
           </Form>
-          <p role="status" className="mt-2 text-sm">{changed && "Password changed. Other devices have been signed out."}</p>
+          <p role="status" className="mt-2 text-sm">{changed && "Password changed. Other devices are signed out and API tokens are revoked."}</p>
         </Card>
         <TwoFactor enabled={mfa_enabled} />
       </div>
