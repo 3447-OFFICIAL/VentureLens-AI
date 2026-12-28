@@ -50,8 +50,29 @@ function TwoFactor({ enabled }: { enabled: boolean }) {
   );
 }
 
+/** Permanent: asks for the password again, and for the owner the firm's name too. */
+function Erase({ owner, firm }: { owner: boolean; firm: string }) {
+  return (
+    <Card title={owner ? "Delete the firm" : "Delete my account"}>
+      <p className="mb-3 text-sm text-muted-foreground">
+        {owner
+          ? "Deletes every company, document, analysis and account in this firm, at once and for good."
+          : "Removes your name, email and sign-in for good. Your work stays with the firm under “Erased user”; history entries already written keep what they recorded."}
+      </p>
+      <Form submit={owner ? "Delete the firm and everything in it" : "Delete my account"} onSubmit={async (v) => {
+        if (!window.confirm(owner ? `Delete ${firm} and everything in it? This cannot be undone.` : "Delete your account? This cannot be undone.")) return;
+        await api(owner ? "/firm/erase" : "/auth/erase", "POST", v);
+        window.location.assign("/");
+      }}>
+        {owner && <Field label={`Type the firm's name: ${firm}`}><Input name="firm_name" autoComplete="off" required /></Field>}
+        <Field label="Password to confirm (empty for single sign-on)"><Input name="password" type="password" autoComplete="current-password" /></Field>
+      </Form>
+    </Card>
+  );
+}
+
 export default function Account() {
-  const { email, mfa_enabled, mfa_setup_required } = useMe();
+  const { email, mfa_enabled, mfa_setup_required, role, firm } = useMe();
   const [changed, setChanged] = useState(false);
   return (
     <>
@@ -70,6 +91,7 @@ export default function Account() {
           <p role="status" className="mt-2 text-sm">{changed && "Password changed. Other devices are signed out and API tokens are revoked."}</p>
         </Card>
         <TwoFactor enabled={mfa_enabled} />
+        {!mfa_setup_required && <Erase owner={role === "owner"} firm={firm.name} />}
       </div>
     </>
   );

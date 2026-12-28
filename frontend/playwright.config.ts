@@ -13,7 +13,7 @@ export default defineConfig({
       command: "rm -f e2e.db && python -m uvicorn main:app --port 8100",
       cwd: "../backend",
       url: "http://127.0.0.1:8100/api/ready",
-      env: { DATABASE_URL: "sqlite+aiosqlite:///./e2e.db", STORAGE_DIR: "storage/e2e", ANTHROPIC_API_KEY: "" },
+      env: { DATABASE_URL: "sqlite+aiosqlite:///./e2e.db", STORAGE_DIR: "storage/e2e", ANTHROPIC_API_KEY: "", TRUST_PROXY: "true" },
       reuseExistingServer: false,
     },
     {

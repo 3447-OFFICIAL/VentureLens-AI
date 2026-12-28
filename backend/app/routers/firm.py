@@ -2,16 +2,18 @@ import asyncio
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, BackgroundTasks, HTTPException
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, StringConstraints, model_validator
 from sqlalchemy import select
 
 from ..core import mail
 from ..core.config import settings
 from ..core.database import GENESIS, entry_hash
+from ..core.erase import erase_firm, release_lapsed_invitation
 from ..core.links import NO_PASSWORD, new_link
-from ..deps import DB, Admin, Auth, Limit, Offset
+from ..deps import COOKIE, DB, Admin, Auth, Limit, Offset
 from ..models import MAX_AMOUNT, ROLES, AccessToken, ApiToken, AuditLog, Membership, User, now
+from .auth import confirm_password
 
 router = APIRouter(prefix="/firm", tags=["firm"])
 
@@ -55,6 +57,24 @@ class NewMember(BaseModel):
     email: EmailStr
     full_name: str = Field(min_length=1, max_length=120)
     role: str = Field(default="member", pattern=ASSIGNABLE)
+
+
+class Erase(BaseModel):
+    password: str = Field(default="", max_length=200)  # single sign-on accounts have none
+    firm_name: str = Field(max_length=120)
+
+
+@router.post("/erase", status_code=204)
+async def erase(body: Erase, context: Auth, response: Response, db: DB):
+    """Delete the firm, everything in it and its people's accounts. There is no undo."""
+    if context.role != "owner":
+        raise HTTPException(403, "Only the owner can delete the firm")
+    if context.user.password_hash != NO_PASSWORD:
+        await confirm_password(context.user, body.password)
+    if body.firm_name != context.tenant.name:
+        raise HTTPException(422, "Type the firm's name exactly to confirm")
+    await erase_firm(db, context.tenant.id)
+    response.delete_cookie(COOKIE, path="/")
 
 
 @router.get("/thesis", response_model=Thesis)
@@ -104,7 +124,12 @@ async def add_member(body: NewMember, context: Admin, tasks: BackgroundTasks, db
     email = body.email.lower()
     user = (await db.execute(select(User).where(User.email == email))).scalar_one_or_none()
     if user and (await db.execute(select(Membership.id).where(Membership.user_id == user.id))).first():
-        raise HTTPException(409, "That email already has an account")
+        ours = (await db.execute(select(Membership.id).where(
+            Membership.user_id == user.id, Membership.tenant_id == context.tenant.id))).first()
+        if ours or not await release_lapsed_invitation(db, user.id, user.password_hash):
+            raise HTTPException(409, "That email already has an account")
+        db.expunge(user)
+        user = None
     if not user:
         user = User(email=email, full_name=body.full_name, password_hash=NO_PASSWORD)
         db.add(user)

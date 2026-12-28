@@ -4,6 +4,10 @@ import { expect, test } from "@playwright/test";
 const DOCUMENT = `Annual recurring revenue reached 840,000 dollars with 11 paying customers.
 Net revenue retention was 117 percent. Gross margin is 58 percent.`;
 
+// Each test is a different visitor, so together they do not run into the sign-up limit.
+let visitor = 0;
+test.beforeEach(({ context }) => context.setExtraHTTPHeaders({ "X-Forwarded-For": `198.51.100.${++visitor}` }));
+
 test("a firm takes a company from first look to a closed deal", async ({ page }) => {
   const problems: string[] = [];
   page.on("pageerror", (error) => problems.push(error.message));
@@ -364,4 +368,33 @@ test("a wrong record can be removed, a cheque edited and a company archived", as
   await page.getByRole("button", { name: "Archive company" }).click();
   await expect(page).toHaveURL(/\/dashboard\/companies$/);
   await expect(page.getByText("Mistake Co")).toHaveCount(0);
+});
+
+test("the owner can delete the firm and use the email again", async ({ page }) => {
+  page.on("dialog", (dialog) => dialog.accept());
+  const email = `gone-${Date.now()}@example.com`;
+  const signUp = async (firm: string) => {
+    await page.goto("/signup");
+    await page.getByLabel("Your name").fill("Gi");
+    await page.getByLabel("Firm name").fill(firm);
+    await page.getByLabel("Work email").fill(email);
+    await page.getByLabel(/Password/).fill("correct horse battery");
+    await page.getByRole("button", { name: "Create account" }).click();
+    await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+  };
+  await signUp("Gone Capital");
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Account" }).click();
+  await page.getByLabel("Type the firm's name: Gone Capital").fill("Gone Capital");
+  await page.getByLabel(/single sign-on/).fill("correct horse battery");
+  await page.getByRole("button", { name: "Delete the firm and everything in it" }).click();
+  await expect(page).toHaveURL(/\/$/);
+  await signUp("Back Capital");
+});
+
+test("search engines and link previews get what they need", async ({ request }) => {
+  expect(await (await request.get("/robots.txt")).text()).toContain("Disallow: /dashboard");
+  expect(await (await request.get("/sitemap.xml")).text()).toContain("/how-it-works</loc>");
+  const image = await request.get("/opengraph-image");
+  expect(image.headers()["content-type"]).toBe("image/png");
+  expect(await (await request.get("/")).text()).toContain('property="og:image"');
 });

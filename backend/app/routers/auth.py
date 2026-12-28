@@ -10,6 +10,7 @@ from sqlalchemy import select, update
 from ..core import mail, totp
 from ..core.config import settings
 from ..core.database import bind_tenant
+from ..core.erase import erase_account, release_lapsed_invitation
 from ..core.links import NO_PASSWORD, digest, new_link
 from ..core.security import DUMMY_HASH, client_ip, create_token, hash_password, limiter, read_token, verify_password
 from ..deps import COOKIE, CSRF_HEADER, DB, Auth
@@ -62,6 +63,10 @@ class Forgot(BaseModel):
     email: EmailStr
 
 
+class Erase(BaseModel):
+    password: str = Field(default="", max_length=200)  # single sign-on accounts have none
+
+
 class Confirm(BaseModel):
     password: str
 
@@ -110,7 +115,8 @@ async def signup(body: Signup, request: Request, response: Response, db: DB):
         raise HTTPException(403, "Sign-up is closed. Ask your firm's admin for an account.")
     await limiter.check(f"signup:{client_ip(request)}", 10, 3600)
     email = body.email.lower()
-    if (await db.execute(select(User.id).where(User.email == email))).first():
+    taken = (await db.execute(select(User.id, User.password_hash).where(User.email == email))).first()
+    if taken and not await release_lapsed_invitation(db, *taken):
         raise HTTPException(409, "That email already has an account")
     tenant = Tenant(name=body.firm_name)
     user = User(email=email, full_name=body.full_name, password_hash=await hash_password(body.password))
@@ -226,6 +232,17 @@ async def change_password(body: ChangePassword, context: Auth, response: Respons
     await db.commit()
     # Other devices are signed out; this one gets a fresh session.
     return start_session(response, context.user, context.tenant.id, sso=context.via == "sso")
+
+
+@router.post("/erase", status_code=204)
+async def erase_my_account(body: Erase, context: Auth, response: Response, db: DB):
+    """Remove who you are. Your work stays with the firm, under "Erased user"."""
+    if context.role == "owner":
+        raise HTTPException(409, "The owner deletes the whole firm instead, so it is never left without one")
+    if context.user.password_hash != NO_PASSWORD:
+        await confirm_password(context.user, body.password)
+    await erase_account(db, context.user.id)
+    response.delete_cookie(COOKIE, path="/")
 
 
 @router.post("/mfa/setup")
