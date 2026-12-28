@@ -36,7 +36,7 @@ not changed. Real Claude, Voyage, email, SSO, CRM and S3 have never been called,
 | P24 | P2 | Viewer saw an enabled Save thesis button | Fixed | Hidden unless admin |
 | P25 | P2 | Offline showed 'Failed to fetch' | Fixed | Plain message |
 | P26 | P2 | No page titles, sitemap or share preview | Fixed | Titles, share text, sitemap, robots file and a preview image. They use APP_URL |
-| P27 | P1 | No privacy notice, terms or licence | Partly fixed | Owner decided: all rights reserved (stated in README). Privacy notice and terms still do not exist |
+| P27 | P1 | No privacy notice, terms or licence | Partly fixed | All rights reserved. /privacy and /terms written from the code; they say Draft until the LEGAL_* settings are filled in. Not checked by a lawyer |
 | P28 | P2 | next dev rewrote AGENTS.md | Fixed | agentRules: false |
 | P29 | P2 | Grammar, preselected YES vote, Escape on phone menu | Fixed |  |
 | P30 | P2 | Unprotected main, stale PRs, GitHub Pages, old dev.db in history | Not changed | Repository settings and history are yours to change |
@@ -74,7 +74,7 @@ was true before these changes, and SQLite is for local development only.
 
 ## Decisions still yours
 
-1. Privacy notice and terms (none exist).
+1. Who runs the service (LEGAL_* settings), and a lawyer's check of the privacy notice and terms.
 2. Which countries and what real data, and where it is hosted.
 3. Test credentials for Claude, email, SSO, CRM and storage so those paths can be proven.
 4. Repository settings: `main` is unprotected, old pull requests are open, GitHub Pages is on, and history

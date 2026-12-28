@@ -403,3 +403,18 @@ test("search engines and link previews get what they need", async ({ request }) 
   expect(image.headers()["content-type"]).toBe("image/png");
   expect(await (await request.get("/")).text()).toContain('property="og:image"');
 });
+
+test("the privacy notice and terms are linked wherever someone hands over data", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("contentinfo").getByRole("link", { name: "Privacy" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Privacy notice" })).toBeVisible();
+  // Nobody has said who runs this copy, so it must not pass for a finished notice.
+  await expect(page.getByText("Draft: not ready to rely on")).toBeVisible();
+  await page.getByRole("contentinfo").getByRole("link", { name: "Terms" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Terms of use" })).toBeVisible();
+  await page.goto("/signup");
+  await expect(page.getByRole("link", { name: "terms of use" })).toHaveAttribute("href", "/terms");
+  await expect(page.getByRole("link", { name: "privacy notice" })).toHaveAttribute("href", "/privacy");
+  await page.goto("/report#token=this-link-does-not-exist-at-all");
+  await expect(page.getByRole("link", { name: "privacy notice" })).toHaveAttribute("href", "/privacy");
+});

@@ -151,6 +151,12 @@ row-level security test. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and
 - `k8s/` and `infra/` are untested templates. They would create billable AWS resources.
 - Not certified (no SOC 2 or ISO 27001) and not penetration tested.
 
+## Privacy notice and terms
+
+`/privacy` and `/terms` describe what this software does. Set the six `LEGAL_*` values in `.env` with
+who you are; until then both pages say they are drafts. Have a lawyer check them before real use,
+above all the liability limit and the governing law, and change them if you change what data goes where.
+
 ## Licence
 
 All rights reserved. No licence is granted to use, copy, change or distribute this code.

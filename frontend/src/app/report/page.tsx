@@ -30,7 +30,7 @@ export default function Report() {
 
   return (
     <main className="mx-auto flex min-h-screen w-full max-w-sm flex-col justify-center p-6">
-      {!link ? (error ? <ErrorNote message={error} /> : <Loading />) : (
+      {!link ? (error ? <><ErrorNote message={error} /><a href="/privacy" className="mt-3 text-xs underline">Read our privacy notice</a></> : <Loading />) : (
         <>
           <h1 className="mb-1 text-2xl font-semibold">{link.company}</h1>
           <p className="mb-6 text-sm text-muted-foreground">Send your numbers to {link.firm}. Fill in what you have.</p>
@@ -47,6 +47,9 @@ export default function Report() {
               <Field key={name} label={label}><Input name={name} type="number" min="0" step="any" /></Field>
             ))}
           </Form>
+          <p className="mt-4 text-xs text-muted-foreground">
+            The <a href="/privacy" className="underline">privacy notice</a> says what happens to what you send.
+          </p>
         </>
       )}
     </main>

@@ -48,6 +48,12 @@ export function AuthForm({ mode, notice }: { mode: "login" | "signup"; notice?: 
           </Field>
         )}
       </Form>
+      {signup && (
+        <p className="mt-3 text-xs text-muted-foreground">
+          By creating an account you accept the <Link href="/terms" className="underline">terms of use</Link>.
+          The <Link href="/privacy" className="underline">privacy notice</Link> says what we do with your data.
+        </p>
+      )}
       <p className="mt-4 text-sm text-muted-foreground">
         {signup ? <Link href="/login" className="underline">Already have an account? Sign in</Link> : <Link href="/signup" className="underline">New here? Create your firm</Link>}
       </p>

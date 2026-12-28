@@ -14,9 +14,13 @@ export function Site({ children }: { children: React.ReactNode }) {
       </header>
       <main className="mx-auto w-full max-w-5xl flex-1 px-6 py-10">{children}</main>
       <footer className="border-t border-border">
-        <p className="mx-auto w-full max-w-5xl px-6 py-6 text-sm text-muted-foreground">
-          VentureLens AI helps a committee decide. It does not give investment advice.
-        </p>
+        <div className="mx-auto flex w-full max-w-5xl flex-wrap items-center justify-between gap-3 px-6 py-6 text-sm text-muted-foreground">
+          <p>VentureLens AI helps a committee decide. It does not give investment advice.</p>
+          <nav aria-label="Legal" className="flex gap-4">
+            <Link href="/privacy" className="py-2 underline">Privacy</Link>
+            <Link href="/terms" className="py-2 underline">Terms</Link>
+          </nav>
+        </div>
       </footer>
     </>
   );
