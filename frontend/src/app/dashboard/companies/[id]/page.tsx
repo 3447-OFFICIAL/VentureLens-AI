@@ -1,6 +1,6 @@
 "use client";
 
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { useSyncExternalStore } from "react";
 import { AnalysisTab } from "@/components/analysis-tab";
 import { CommitteeTab } from "@/components/committee";
@@ -9,7 +9,7 @@ import { DataRoom } from "@/components/data-room";
 import { Diligence } from "@/components/diligence";
 import { useMe } from "@/components/me";
 import { Numbers } from "@/components/numbers";
-import { Badge, Card, Field, Form, Input, Loading, PageHeader, TextArea } from "@/components/ui";
+import { Badge, Button, Card, ErrorNote, Field, Form, Input, Loading, PageHeader, TextArea, useAction } from "@/components/ui";
 import { api, useData } from "@/lib/api";
 import type { Company } from "@/lib/types";
 
@@ -24,7 +24,9 @@ type Detail = { company: Company; thesis_fit: { label: string; value: string; fi
 
 export default function CompanyPage() {
   const { id } = useParams<{ id: string }>();
-  const { canWrite } = useMe();
+  const { canWrite, isAdmin } = useMe();
+  const router = useRouter();
+  const archive = useAction();
   // The open tab lives in the address, so reload, back and shared links keep it.
   const hash = useSyncExternalStore(watchHash, () => window.location.hash, () => "");
   const tab = TABS.find((name) => `#${slug(name)}` === hash) ?? "Overview";
@@ -81,6 +83,21 @@ export default function CompanyPage() {
                   <Field label="Stage"><Input name="stage" defaultValue={company.stage} required maxLength={40} /></Field>
                   <Field label="Description"><TextArea name="description" defaultValue={company.description ?? ""} maxLength={4000} /></Field>
                 </Form>
+              </Card>
+            )}
+            {isAdmin && (
+              <Card title="Archive">
+                <p className="mb-3 text-sm text-muted-foreground">
+                  Hides this company, its deals, documents, tasks and numbers from everyone. To erase uploaded files, remove them in the data room first.
+                </p>
+                <ErrorNote message={archive.error} />
+                <Button variant="danger" disabled={archive.busy} onClick={() => {
+                  if (!window.confirm(`Archive ${company.name}? This cannot be undone from the app.`)) return;
+                  archive.run(async () => {
+                    await api(`/companies/${id}`, "DELETE");
+                    router.push("/dashboard/companies");
+                  });
+                }}>Archive company</Button>
               </Card>
             )}
           </div>

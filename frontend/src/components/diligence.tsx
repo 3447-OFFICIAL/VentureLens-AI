@@ -29,7 +29,7 @@ export function Diligence({ companyId }: { companyId: string }) {
       {!data ? <Loading error={error} /> : data.length === 0 ? <Empty>No diligence items yet.</Empty> : (
         <ul className="divide-y divide-border">
           {data.map((item) => (
-            <li key={item.id} className="grid items-center gap-2 py-3 text-sm md:grid-cols-[1fr_9rem_10rem]">
+            <li key={item.id} className="grid items-center gap-2 py-3 text-sm md:grid-cols-[1fr_9rem_10rem_auto]">
               <div>
                 <p className="font-medium">{item.title}</p>
                 <p className="text-xs text-muted-foreground">
@@ -43,6 +43,13 @@ export function Diligence({ companyId }: { companyId: string }) {
                 <option value="">Unassigned</option>
                 {members?.map((m) => <option key={m.id} value={m.id}>{m.full_name}</option>)}
               </Select>
+              {canWrite && (
+                <Button variant="danger" disabled={action.busy} aria-label={`Remove ${item.title}`} onClick={async () => {
+                  if (!window.confirm(`Remove "${item.title}" from the checklist?`)) return;
+                  await action.run(() => api(`/diligence/${item.id}`, "DELETE"));
+                  reload();
+                }}>Remove</Button>
+              )}
             </li>
           ))}
         </ul>

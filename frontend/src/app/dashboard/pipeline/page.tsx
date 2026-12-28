@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useMe } from "@/components/me";
-import { Card, ErrorNote, Field, Form, Input, Loading, PageHeader, Select, useAction } from "@/components/ui";
+import { Button, Card, ErrorNote, Field, Form, Input, Loading, PageHeader, Select, useAction } from "@/components/ui";
 import { api, useData } from "@/lib/api";
 import { money } from "@/lib/format";
 import type { Company, Deal } from "@/lib/types";
@@ -38,6 +38,22 @@ export default function Pipeline() {
                       onChange={async (e) => { await move.run(() => api(`/deals/${deal.id}`, "PATCH", { stage: e.target.value, version: deal.version })); reload(); }}>
                       {STAGES.map((s) => <option key={s}>{s}</option>)}
                     </Select>
+                    {canWrite && deal.stage !== "Closed" && (
+                      <details>
+                        <summary className="cursor-pointer text-muted-foreground">Edit</summary>
+                        <Form key={deal.version} submit="Save" className="mt-2" keepValues onSubmit={async (v) => {
+                          await api(`/deals/${deal.id}`, "PATCH", { amount: v.amount ?? 0, version: deal.version });
+                          reload();
+                        }}>
+                          <Field label="Cheque (USD)"><Input name="amount" type="number" min="0" step="any" defaultValue={deal.amount} /></Field>
+                        </Form>
+                        <Button variant="danger" className="mt-2" disabled={move.busy} onClick={async () => {
+                          if (!window.confirm(`Remove the deal with ${deal.company_name} from the pipeline?`)) return;
+                          await move.run(() => api(`/deals/${deal.id}`, "DELETE"));
+                          reload();
+                        }}>Remove deal</Button>
+                      </details>
+                    )}
                   </li>
                 ))}
               </ul>

@@ -15,19 +15,32 @@ from urllib.parse import quote
 from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 
 from ..core import storage
 from ..core.config import settings
 from ..core.security import limiter
-from ..deps import DB, Auth, Limit, Offset, Writer, apply_patch, find
+from ..deps import DB, Admin, Auth, Limit, Offset, Writer, apply_patch, find
 from ..engine.graph import context_block, source_label
 from ..engine.jobs import ANALYSE, INDEX, enqueue
 from ..engine.llm import get_llm
 from ..engine.retrieval import ALLOWED_EXTENSIONS, search
 from ..engine.scoring import thesis_fit
-from ..models import SOURCE_TYPES, Analysis, Chunk, Company, Deal, Document, Job, now
+from ..models import (
+    SOURCE_TYPES,
+    Analysis,
+    CashFlow,
+    Chunk,
+    Company,
+    Deal,
+    DiligenceItem,
+    Document,
+    Job,
+    ReportLink,
+    Task,
+    now,
+)
 
 logger = logging.getLogger("venturelens.companies")
 router = APIRouter(tags=["companies"])
@@ -167,6 +180,27 @@ async def update_company(company_id: uuid.UUID, body: CompanyPatch, context: Wri
     return company
 
 
+@router.delete("/companies/{company_id}", status_code=204)
+async def archive_company(company_id: uuid.UUID, context: Admin, db: DB):
+    """Hide a company and its work. Nothing is erased: remove documents first to erase those.
+
+    Analyses and metrics are append-only history; they are unreachable once the company is.
+    """
+    company = await find(db, Company, company_id)
+    when = now()
+    for model in (Deal, Document, DiligenceItem, Task, CashFlow):
+        for row in (await db.execute(select(model).where(model.company_id == company_id))).scalars():
+            row.deleted_at = when
+            if model is CashFlow:
+                row.reference = None  # it can be booked again
+    await db.execute(update(Chunk).where(Chunk.company_id == company_id).values(deleted_at=when))
+    for link in (await db.execute(select(ReportLink).where(
+            ReportLink.company_id == company_id, ReportLink.revoked_at.is_(None)))).scalars():
+        link.revoked_at = when
+    company.deleted_at = when
+    await db.commit()
+
+
 # Data room
 
 
@@ -235,10 +269,15 @@ async def download_document(document_id: uuid.UUID, context: Auth, db: DB):
 
 @router.delete("/documents/{document_id}", status_code=204)
 async def delete_document(document_id: uuid.UUID, context: Writer, db: DB):
+    """Erase the file and its text. The record that it existed stays, for the audit trail."""
     document = await find(db, Document, document_id)
     document.deleted_at = now()
-    await db.execute(update(Chunk).where(Chunk.document_id == document_id).values(deleted_at=now()))
+    await db.execute(delete(Chunk).where(Chunk.document_id == document_id))
     await db.commit()
+    try:  # after the commit, so a failed save never leaves a listed file missing
+        await asyncio.to_thread(storage.delete, document.path)
+    except Exception:
+        logger.exception("Could not erase the file of document %s", document_id)
 
 
 def _overlap(left: str, right: str) -> int:

@@ -103,6 +103,15 @@ async def update_deal(deal_id: uuid.UUID, body: DealPatch, context: Writer, db: 
     return deal_out(deal, (await find(db, Company, deal.company_id)).name)
 
 
+@router.delete("/deals/{deal_id}", status_code=204, tags=["deals"])
+async def delete_deal(deal_id: uuid.UUID, context: Writer, db: DB):
+    deal = await find(db, Deal, deal_id)
+    if deal.stage == "Closed":
+        raise HTTPException(409, "A closed deal is part of the record and cannot be removed.")
+    deal.deleted_at = now()
+    await db.commit()
+
+
 # Diligence checklist
 
 STANDARD_CHECKLIST = (
@@ -163,6 +172,9 @@ async def create_item(company_id: uuid.UUID, body: ItemIn, context: Writer, db: 
 @router.post("/companies/{company_id}/diligence/template", status_code=201, tags=["diligence"])
 async def apply_template(company_id: uuid.UUID, context: Writer, db: DB):
     await find(db, Company, company_id)
+    if engine.dialect.name == "postgresql":
+        # Two clicks must not both see an empty list. Held until the commit.
+        await db.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 3))"), {"key": str(company_id)})
     existing = set((await db.execute(
         select(DiligenceItem.title).where(DiligenceItem.company_id == company_id))).scalars())
     added = [DiligenceItem(company_id=company_id, category=c, title=t, severity=s)
@@ -179,6 +191,13 @@ async def update_item(item_id: uuid.UUID, body: ItemPatch, context: Writer, db: 
     apply_patch(item, body, required=("status", "severity"))
     await db.commit()
     return item
+
+
+@router.delete("/diligence/{item_id}", status_code=204, tags=["diligence"])
+async def delete_item(item_id: uuid.UUID, context: Writer, db: DB):
+    item = await find(db, DiligenceItem, item_id)
+    item.deleted_at = now()
+    await db.commit()
 
 
 # Investment committee. A vote belongs to the signed-in person; no one can vote for a colleague.

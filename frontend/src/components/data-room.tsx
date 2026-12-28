@@ -69,7 +69,7 @@ export function DataRoom({ companyId }: { companyId: string }) {
                 <Badge tone={doc.status === "indexed" ? "good" : doc.status === "failed" ? "bad" : "warn"}>{doc.status}</Badge>
                 {canWrite && (
                   <Button variant="danger" onClick={async () => {
-                    if (!window.confirm(`Remove ${doc.filename} from the data room?`)) return;
+                    if (!window.confirm(`Remove ${doc.filename}? The file and its text are erased.`)) return;
                     await upload.run(() => api(`/documents/${doc.id}`, "DELETE"));
                     reload();
                   }}>Remove</Button>

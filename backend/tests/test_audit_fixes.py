@@ -2,11 +2,14 @@
 
 import asyncio
 from datetime import date, timedelta
+from pathlib import Path
 
 import pytest
-from sqlalchemy import update
+from sqlalchemy import text, update
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.database import SessionLocal
+from app.core.config import settings
+from app.core.database import SessionLocal, engine
 from app.engine import jobs
 from app.models import Job, now
 
@@ -196,3 +199,74 @@ async def test_p11_changing_the_password_revokes_api_tokens(client):
     async with new_client() as program:
         response = await program.get(f"{API}/companies", headers={"authorization": f"Bearer {token}"})
     assert response.status_code == 401
+
+
+async def rows_stored(client, table):
+    """What is physically in the table for this firm, deleted or not."""
+    firm = (await client.get(f"{API}/auth/me")).json()["firm"]["id"]
+    async with engine.begin() as connection:
+        if POSTGRES:
+            await connection.execute(text("SELECT set_config('app.tenant_id', :t, true)"), {"t": firm})
+        return (await connection.execute(text(f"SELECT count(*) FROM {table}"))).scalar_one()
+
+
+async def test_p06_removing_a_document_erases_its_text_and_file(client):
+    cid = await with_document(client)
+    document = (await client.get(f"{API}/companies/{cid}/documents")).json()[0]
+    assert await rows_stored(client, "chunks") > 0
+    stored = [p for p in Path(settings.STORAGE_DIR).rglob(f"{document['id']}*")]
+    assert stored
+    assert (await client.delete(f"{API}/documents/{document['id']}")).status_code == 204
+    assert await rows_stored(client, "chunks") == 0
+    assert not stored[0].exists()
+
+
+async def test_p07_archiving_a_company_hides_everything_about_it(client):
+    cid = await with_document(client)
+    today = "2025-01-01"
+    await client.post(f"{API}/deals", json={"company_id": cid, "amount": 100})
+    await client.post(f"{API}/tasks", json={"title": "call", "company_id": cid, "due": today})
+    await client.post(f"{API}/companies/{cid}/cashflows",
+                      json={"kind": "investment", "amount": 10, "on_date": today, "reference": "r1"})
+    await client.post(f"{API}/companies/{cid}/analyses")
+    await jobs.run_pending()
+    assert (await client.get(f"{API}/analyses")).json() != []
+    assert (await client.delete(f"{API}/companies/{cid}")).status_code == 204
+    assert (await client.get(f"{API}/analyses")).json() == []
+    assert (await client.get(f"{API}/companies/{cid}")).status_code == 404
+    for path in ("companies", "deals", "tasks"):
+        assert (await client.get(f"{API}/{path}")).json() == [], path
+    assert (await client.get(f"{API}/dashboard")).json() == {"companies": 0, "stages": [], "alerts": []}
+    assert (await client.get(f"{API}/portfolio")).json()["fund"]["invested"] == 0
+    assert (await client.post(f"{API}/search", json={"query": "revenue"})).json()["results"] == []
+    assert (await client.get(f"{API}/firm/audit/verify")).json()["intact"]
+    await company(client, "Acme")  # the name is free again
+
+
+async def test_p07_a_wrong_deal_or_checklist_item_can_be_removed_but_not_a_closed_deal(client):
+    cid = await company(client)
+    deal = (await client.post(f"{API}/deals", json={"company_id": cid})).json()["id"]
+    item = (await client.post(f"{API}/companies/{cid}/diligence",
+                              json={"category": "Legal", "title": "x"})).json()["id"]
+    assert (await client.delete(f"{API}/deals/{deal}")).status_code == 204
+    assert (await client.delete(f"{API}/diligence/{item}")).status_code == 204
+    assert (await client.get(f"{API}/deals")).json() == []
+    assert (await client.get(f"{API}/companies/{cid}/diligence")).json() == []
+    await client.put(f"{API}/firm/thesis", json={"quorum": 1})
+    await client.put(f"{API}/companies/{cid}/ic/vote", json={"vote": "YES", "conviction": 8})
+    closed = (await client.post(f"{API}/deals", json={"company_id": cid, "stage": "Closed"})).json()["id"]
+    assert (await client.delete(f"{API}/deals/{closed}")).status_code == 409
+
+
+@pytest.mark.skipif(not POSTGRES, reason="SQLite is for one developer")
+async def test_p08_clicking_the_checklist_many_times_at_once_adds_it_once(client, monkeypatch):
+    cid = await company(client)
+    commit = AsyncSession.commit
+
+    async def slow_commit(session):
+        await asyncio.sleep(0.2)  # long enough for every request to have looked first
+        await commit(session)
+
+    monkeypatch.setattr(AsyncSession, "commit", slow_commit)
+    await asyncio.gather(*(client.post(f"{API}/companies/{cid}/diligence/template") for _ in range(8)))
+    assert len((await client.get(f"{API}/companies/{cid}/diligence")).json()) == 8

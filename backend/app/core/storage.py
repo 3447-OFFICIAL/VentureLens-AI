@@ -52,6 +52,14 @@ def get(key: str) -> bytes | None:
         return None
 
 
+def delete(key: str) -> None:
+    if settings.S3_BUCKET:
+        _s3().delete_object(Bucket=settings.S3_BUCKET, Key=key)
+        return
+    with contextlib.suppress(FileNotFoundError):
+        os.remove(_local(key))
+
+
 @contextlib.contextmanager
 def local_copy(key: str):
     """A file path for libraries that need one."""
