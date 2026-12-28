@@ -4,7 +4,9 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY . .
-RUN npm run build
+# The public address, baked into link previews.
+ARG APP_URL
+RUN APP_URL="$APP_URL" npm run build
 
 # Final Stage (Standalone)
 FROM node:22-alpine AS runner

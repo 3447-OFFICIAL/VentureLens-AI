@@ -4,6 +4,12 @@ services:
     environment:
       TRUST_PROXY: "true"
       APP_URL: https://${DOMAIN:?set DOMAIN in .env}
+  web:
+    build:
+      args:
+        APP_URL: https://${DOMAIN}
+    environment:
+      APP_URL: https://${DOMAIN}
   proxy:
     image: caddy:2-alpine
     environment:
