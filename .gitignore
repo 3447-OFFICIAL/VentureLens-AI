@@ -46,3 +46,25 @@ playwright-report/
 
 backend/eval/report.md
 backups/
+
+# AI assistants & agent data
+.claude/
+.claude
+.agents/
+.cursor/
+.cursorrules
+.gemini/
+.windsurf/
+.windsurfrules
+.aider*
+.copilot/
+.codex/
+.roo/
+.kilocode/
+.continue/
+.amazonq/
+.github/copilot-instructions.md
+CLAUDE.md
+CLAUDE.local.md
+AGENTS.md
+GEMINI.md
